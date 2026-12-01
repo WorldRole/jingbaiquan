@@ -72,14 +72,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
 .log-item{padding:10px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
 .log-item:last-child{border-bottom:none}
 .log-item .lt{color:var(--ink-3);font-size:11px;margin-top:3px}
+.mode-tag{font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.2);margin-left:8px;vertical-align:2px}
 </style>
 </head>
 <body>
 <div class="login-mask" id="login-mask">
   <div class="login-box">
     <h2>🔒 后台登录</h2>
-    <div class="sub">爱心回收台账管理 · 仅限授权人员</div>
-    <input type="password" id="login-pwd" placeholder="请输入管理密码" onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="sub" id="login-sub">爱心回收台账管理 · 仅限授权人员</div>
+    <input type="email" id="login-email" placeholder="管理员邮箱" autocomplete="username" style="display:none">
+    <input type="password" id="login-pwd" placeholder="请输入密码" onkeydown="if(event.key==='Enter')doLogin()">
     <div class="login-err" id="login-err"></div>
     <button class="btn btn-primary" style="width:100%" onclick="doLogin()">进入后台</button>
   </div>
@@ -87,13 +89,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
 <div class="topbar">
   <div class="wrap">
     <div>
-      <h1>🧾 爱心回收 · 后台管理</h1>
+      <h1>🧾 爱心回收 · 后台管理<span class="mode-tag" id="mode-tag">演示模式</span></h1>
       <div class="sub">回收台账 / 帮扶对象 / 捐赠批次 / 成本指标</div>
     </div>
     <div class="acts">
-      <button class="btn btn-ghost" onclick="openChangePwd()">修改密码</button>
       <button class="btn btn-ghost" onclick="exportJSON()">导出 JSON</button>
       <button class="btn btn-ghost" onclick="resetData()">重置演示数据</button>
+      <button class="btn btn-ghost" onclick="logout()">退出</button>
     </div>
   </div>
 </div>
@@ -146,11 +148,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
       <h3>计提比例配置</h3>
       <div class="form-grid">
         <div class="field"><label>募捐成本计提比例（占 募集+待入账 总额）</label>
-          <input type="number" id="rate-raise" step="0.1" min="0" oninput="renderCost()"></div>
+          <input type="number" id="rate-raise" step="0.1" min="0" onchange="saveRate('rate_raise','rate-raise')"></div>
         <div class="field"><label>管理费用计提比例（占 累计募集善款）</label>
-          <input type="number" id="rate-mgmt" step="0.1" min="0" oninput="renderCost()"></div>
+          <input type="number" id="rate-mgmt" step="0.1" min="0" onchange="saveRate('rate_mgmt','rate-mgmt')"></div>
       </div>
-      <p class="note" style="margin-top:10px">比例按百分数填写，如 3 表示 3%。公示页成本板块按此口径实时计算。</p>
+      <p class="note" style="margin-top:10px" id="rate-note">比例按百分数填写，如 3 表示 3%。</p>
     </div>
     <div class="card" id="cost-preview"></div>
   </section>
@@ -167,10 +169,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
     <div id="sheet-body"></div>
     <div class="sheet-acts">
       <button class="btn btn-ghost" style="background:#f3f0ec;color:var(--ink-2)" onclick="closeSheet()">取消</button>
-      <button class="btn btn-primary" onclick="submitSheet()">保存</button>
+      <button class="btn btn-primary" id="sheet-save" onclick="submitSheet()">保存</button>
     </div>
   </div>
 </div>
+<script src="./supabase/config.js"></script>
+<script src="./supabase/client.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n||0).toLocaleString("zh-CN");
@@ -179,81 +183,110 @@ const SPECS = Object.keys(PRICE_TABLE);
 const KIND_MAP = {person:{label:"个人",cls:"person"},enterprise:{label:"企业",cls:"enterprise"},individual:{label:"个体",cls:"individual"},institution:{label:"单位",cls:"institution"}};
 const MERGE_KINDS = ["enterprise","individual","institution"];
 const STORE_KEY = "axh_admin_state_v1";
-const AUTH_KEY  = "axh_admin_auth";
-const PWD_KEY   = "axh_admin_pwd_hash";
+const AUTH_KEY = "axh_admin_auth";
+const PWD_KEY = "axh_admin_pwd_hash";
 const DEFAULT_PWD = "8888";
+const API_ON = !!(window.AXH_SB && AXH_SB.isConfigured());
 function hashPwd(s){ let h=5381; for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))>>>0; } return h.toString(36); }
 function getPwdHash(){ return localStorage.getItem(PWD_KEY) || hashPwd(DEFAULT_PWD); }
+
+/* ============ 演示种子（未配置 Supabase 时使用） ============ */
 function seedState(){
-  return {
-    ledger:{ bucketsBySpec:{"6.8L":1700,"15L":1100,"16.8L":1150}, rateRaise:3, rateMgmt:10 },
-    logs:[],
-    board:[
-      {kind:"enterprise", name:"福聚成餐饮有限公司", masked:false, phone:"13811230001", spec:"16.8L", date:"2026-11-27", buckets:156, time:"11-27 09:30"},
-      {kind:"institution", name:"区图书馆", masked:false, phone:"13811230010", spec:"15L", date:"2026-11-27", buckets:88, time:"11-27 09:05"},
-      {kind:"person", name:"张先生", phone:"13811234567", spec:"15L", date:"2026-11-27", buckets:128, time:"11-27 09:12"},
-      {kind:"enterprise", name:"京***茶社", masked:true, phone:"13922340002", spec:"15L", date:"2026-11-27", buckets:118, time:"11-27 08:40"},
-      {kind:"individual", name:"老王粮油店", masked:false, phone:"13611230006", spec:"6.8L", date:"2026-11-27", buckets:97, time:"11-27 08:05"},
-      {kind:"person", name:"李女士", phone:"13922345678", spec:"15L", date:"2026-11-27", buckets:106, time:"11-27 08:15"},
-      {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13733450003", spec:"16.8L", date:"2026-11-26", buckets:92, time:"11-26 17:22"},
-      {kind:"individual", name:"**便利店", masked:true, phone:"13544560007", spec:"6.8L", date:"2026-11-26", buckets:85, time:"11-26 16:40"},
-      {kind:"person", name:"王女士", phone:"13733456789", spec:"15L", date:"2026-11-26", buckets:88, time:"11-26 16:40"},
-      {kind:"person", name:"刘先生", phone:"15044567890", spec:"6.8L", date:"2026-11-26", buckets:78, time:"11-26 15:05"},
-      {kind:"enterprise", name:"鼎盛棋牌室", masked:false, phone:"15155670004", spec:"15L", date:"2026-11-26", buckets:71, time:"11-26 13:28"},
-      {kind:"individual", name:"姐妹小吃铺", masked:false, phone:"15866780008", spec:"6.8L", date:"2026-11-26", buckets:63, time:"11-26 12:16"},
-      {kind:"person", name:"陈女士", phone:"15155678901", spec:"15L", date:"2026-11-26", buckets:66, time:"11-26 11:38"},
-      {kind:"enterprise", name:"**棋牌室", masked:true, phone:"15266780005", spec:"15L", date:"2026-11-25", buckets:54, time:"11-25 16:47"},
-      {kind:"individual", name:"李***小吃铺", masked:true, phone:"15977890009", spec:"6.8L", date:"2026-11-25", buckets:45, time:"11-25 15:30"},
-      {kind:"person", name:"赵女士", phone:"15877890123", spec:"6.8L", date:"2026-11-25", buckets:47, time:"11-25 14:20"},
-      {kind:"person", name:"黄先生", phone:"15988901234", spec:"6.8L", date:"2026-11-25", buckets:39, time:"11-25 10:11"},
-      {kind:"person", name:"李女士", phone:"13811239988", spec:"6.8L", date:"2026-11-27", buckets:52, time:"11-27 10:35"},
-      {kind:"person", name:"李女士", phone:"13811239988", spec:"15L", date:"2026-11-27", buckets:38, time:"11-27 10:22"},
-      {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:"2026-11-27", buckets:41, time:"11-27 10:08"},
-      {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:"2026-11-27", buckets:27, time:"11-27 09:54"},
-      {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:"2026-11-27", buckets:33, time:"11-27 09:41"}
-    ],
-    cases:[
-      {id:"A-2026-003", region:"北京密云 · 某高龄家庭", status:"wait", desc:"两位老人年事已高，无稳定收入，待本批次善款汇总后统一发放生活补助。", money:600, source:"第三批次爱心善款", date:"待公示"},
-      {id:"A-2026-002", region:"河北 · 某残障家庭", status:"done", desc:"家中主要成员残障，子女在读，本次帮扶用于子女学习用品与基本生活补贴。", money:500, source:"第二批次爱心善款", date:"2026-11-20"},
-      {id:"A-2026-001", region:"北京平谷 · 某单亲家庭", status:"done", desc:"单亲抚养两名子女，收入微薄，本次给予秋冬衣物与生活物资帮扶。", money:200, source:"第一批次爱心善款", date:"2026-11-08"}
-    ],
-    batches:[
-      {time:"2026-11-20", items:{"6.8L":500,"15L":400,"16.8L":300}, org:"区红十字会", note:"困难家庭生活补助与物资帮扶"},
-      {time:"2026-11-08", items:{"6.8L":450,"15L":350,"16.8L":250}, org:"合作爱心公益组织", note:"单亲家庭及残障家庭生活补贴"},
-      {time:"2026-10-26", items:{"6.8L":480,"15L":400,"16.8L":300}, org:"区红十字会", note:"秋冬慰问物资发放"},
-      {time:"2026-10-12", items:{"6.8L":400,"15L":320,"16.8L":240}, org:"合作爱心公益组织", note:"困难家庭学业帮扶补贴"}
-    ]
-  };
+return {
+  ledger:{ bucketsBySpec:{"6.8L":1700,"15L":1100,"16.8L":1150}, rateRaise:3, rateMgmt:10 },
+  logs:[],
+  board:[
+    {kind:"enterprise", name:"福聚成餐饮有限公司", masked:false, phone:"13811230001", spec:"16.8L", date:"2026-11-27", buckets:156, time:"11-27 09:30"},
+    {kind:"institution", name:"区图书馆", masked:false, phone:"13811230010", spec:"15L", date:"2026-11-27", buckets:88, time:"11-27 09:05"},
+    {kind:"person", name:"张先生", phone:"13811234567", spec:"15L", date:"2026-11-27", buckets:128, time:"11-27 09:12"},
+    {kind:"enterprise", name:"京***茶社", masked:true, phone:"13922340002", spec:"15L", date:"2026-11-27", buckets:118, time:"11-27 08:40"},
+    {kind:"individual", name:"老王粮油店", masked:false, phone:"13611230006", spec:"6.8L", date:"2026-11-27", buckets:97, time:"11-27 08:05"},
+    {kind:"person", name:"李女士", phone:"13922345678", spec:"15L", date:"2026-11-27", buckets:106, time:"11-27 08:15"},
+    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13733450003", spec:"16.8L", date:"2026-11-26", buckets:92, time:"11-26 17:22"},
+    {kind:"individual", name:"**便利店", masked:true, phone:"13544560007", spec:"6.8L", date:"2026-11-26", buckets:85, time:"11-26 16:40"},
+    {kind:"person", name:"王女士", phone:"13733456789", spec:"15L", date:"2026-11-26", buckets:88, time:"11-26 16:40"},
+    {kind:"person", name:"刘先生", phone:"15044567890", spec:"6.8L", date:"2026-11-26", buckets:78, time:"11-26 15:05"},
+    {kind:"enterprise", name:"鼎盛棋牌室", masked:false, phone:"15155670004", spec:"15L", date:"2026-11-26", buckets:71, time:"11-26 13:28"},
+    {kind:"individual", name:"姐妹小吃铺", masked:false, phone:"15866780008", spec:"6.8L", date:"2026-11-26", buckets:63, time:"11-26 12:16"},
+    {kind:"person", name:"陈女士", phone:"15155678901", spec:"15L", date:"2026-11-26", buckets:66, time:"11-26 11:38"},
+    {kind:"enterprise", name:"**棋牌室", masked:true, phone:"15266780005", spec:"15L", date:"2026-11-25", buckets:54, time:"11-25 16:47"},
+    {kind:"individual", name:"李***小吃铺", masked:true, phone:"15977890009", spec:"6.8L", date:"2026-11-25", buckets:45, time:"11-25 15:30"},
+    {kind:"person", name:"赵女士", phone:"15877890123", spec:"6.8L", date:"2026-11-25", buckets:47, time:"11-25 14:20"},
+    {kind:"person", name:"黄先生", phone:"15988901234", spec:"6.8L", date:"2026-11-25", buckets:39, time:"11-25 10:11"},
+    {kind:"person", name:"李女士", phone:"13811239988", spec:"6.8L", date:"2026-11-27", buckets:52, time:"11-27 10:35"},
+    {kind:"person", name:"李女士", phone:"13811239988", spec:"15L", date:"2026-11-27", buckets:38, time:"11-27 10:22"},
+    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:"2026-11-27", buckets:41, time:"11-27 10:08"},
+    {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:"2026-11-27", buckets:27, time:"11-27 09:54"},
+    {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:"2026-11-27", buckets:33, time:"11-27 09:41"}
+  ],
+  cases:[
+    {id:"A-2026-003", code:"A-2026-003", region:"北京密云 · 某高龄家庭", status:"wait", desc:"两位老人年事已高，无稳定收入，待本批次善款汇总后统一发放生活补助。", money:600, source:"第三批次爱心善款", date:"待公示"},
+    {id:"A-2026-002", code:"A-2026-002", region:"河北 · 某残障家庭", status:"done", desc:"家中主要成员残障，子女在读，本次帮扶用于子女学习用品与基本生活补贴。", money:500, source:"第二批次爱心善款", date:"2026-11-20"},
+    {id:"A-2026-001", code:"A-2026-001", region:"北京平谷 · 某单亲家庭", status:"done", desc:"单亲抚养两名子女，收入微薄，本次给予秋冬衣物与生活物资帮扶。", money:200, source:"第一批次爱心善款", date:"2026-11-08"}
+  ],
+  batches:[
+    {time:"2026-11-20", items:{"6.8L":500,"15L":400,"16.8L":300}, org:"区红十字会", note:"困难家庭生活补助与物资帮扶"},
+    {time:"2026-11-08", items:{"6.8L":450,"15L":350,"16.8L":250}, org:"合作爱心公益组织", note:"单亲家庭及残障家庭生活补贴"},
+    {time:"2026-10-26", items:{"6.8L":480,"15L":400,"16.8L":300}, org:"区红十字会", note:"秋冬慰问物资发放"},
+    {time:"2026-10-12", items:{"6.8L":400,"15L":320,"16.8L":240}, org:"合作爱心公益组织", note:"困难家庭学业帮扶补贴"}
+  ]
+};
 }
-function readState(){ try{ const raw=localStorage.getItem(STORE_KEY); return raw?JSON.parse(raw):null; } catch(e){ return null; } }
-function writeState(){ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+
+/* ============ 数据层 ============ */
 let state;
-function load(){
-  const stored=readState();
-  state=stored||seedState();
-  if(!state.ledger) state.ledger=seedState().ledger;
-  if(!Array.isArray(state.logs)) state.logs=[];
-}
+function readState(){ try{ const raw=localStorage.getItem(STORE_KEY); return raw?JSON.parse(raw):null; }catch(e){ return null; } }
+function writeState(){ try{ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }catch(e){} }
+function load(){ const stored=readState(); state=stored||seedState(); if(!state.ledger) state.ledger=seedState().ledger; if(!Array.isArray(state.logs)) state.logs=[]; }
 function save(){ writeState(); }
+async function reload(){ if(API_ON){ await loadFromApi(); } renderAll(); }
+async function loadFromApi(){
+  const st = await AXH_SB.getState();
+  state = { ledger: st.ledger, logs: [], board: st.board, cases: st.cases, batches: st.batches };
+  try{
+    const lg = await AXH_SB.getLogs(200);
+    state.logs = (lg||[]).map(x=>({ time:String(x.created_at||"").replace("T"," ").slice(0,19), action:x.action, detail:x.detail }));
+  }catch(e){}
+}
 function nowStamp(){ const d=new Date(); const p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
-function logAction(action, detail){ state.logs.unshift({time:nowStamp(), action, detail:detail||""}); if(state.logs.length>200) state.logs.length=200; }
+function logAction(action, detail){
+  state.logs.unshift({time:nowStamp(), action, detail:detail||""});
+  if(state.logs.length>200) state.logs.length=200;
+  if(API_ON && AXH_SB.isSignedIn()) AXH_SB.log(action, detail).catch(()=>{});
+}
 function renderLogs(){
   $("log-list").innerHTML = state.logs.length
     ? state.logs.map(l=>`<div class="log-item"><b>${l.action}</b> ${l.detail}<div class="lt">${l.time}</div></div>`).join("")
     : `<p class="note" style="padding:16px 0;text-align:center">暂无操作记录</p>`;
 }
-function clearLogs(){ if(confirm("确定清空操作日志？")){ state.logs=[]; save(); renderLogs(); } }
-function doLogin(){
-  const v=$("login-pwd").value.trim();
-  if(hashPwd(v)===getPwdHash()){ sessionStorage.setItem(AUTH_KEY,"1"); $("login-mask").style.display="none"; logAction("登录后台","管理员进入后台"); save(); }
-  else{ $("login-err").textContent="密码不正确，请重试"; }
+function clearLogs(){ if(confirm("确定清空当前显示的日志？（已写入数据库的日志不会被删除）")){ state.logs=[]; renderLogs(); if(!API_ON) save(); } }
+
+/* ============ 登录 ============ */
+async function doLogin(){
+  const pwd = $("login-pwd").value.trim();
+  if(!API_ON){
+    if(hashPwd(pwd)===getPwdHash()){ sessionStorage.setItem(AUTH_KEY,"1"); $("login-mask").style.display="none"; logAction("登录后台","管理员进入后台（演示模式）"); save(); renderAll(); }
+    else{ $("login-err").textContent="密码不正确，请重试"; }
+    return;
+  }
+  const email = $("login-email").value.trim();
+  if(!email){ $("login-err").textContent="请输入管理员邮箱"; return; }
+  if(!pwd){ $("login-err").textContent="请输入密码"; return; }
+  try{
+    await AXH_SB.signIn(email, pwd);
+    await loadFromApi();
+    $("login-mask").style.display="none";
+    syncRateInputs(); renderAll();
+    AXH_SB.log("登录后台", "管理员进入后台（在线模式）").catch(()=>{});
+  }catch(e){ $("login-err").textContent = (e.message||"登录失败，请检查邮箱与密码").replace("[AXH_SB] ",""); }
+}
+function logout(){
+  if(API_ON){ AXH_SB.signOut(); location.reload(); return; }
+  sessionStorage.removeItem(AUTH_KEY); location.reload();
 }
 function gateAuth(){ if(sessionStorage.getItem(AUTH_KEY)==="1"){ $("login-mask").style.display="none"; } }
-function resetData(){ if(confirm("确定清空当前后台数据并恢复演示种子？")){ state=seedState(); logAction("重置演示数据","已恢复内置演示台账"); save(); renderAll(); } }
-function exportJSON(){
-  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
-  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="爱心回收台账.json"; a.click();
-}
+
+/* ============ 汇总口径 ============ */
 function batchMoney(b){ return Object.entries(b.items).reduce((sum,[sp,n])=>sum+(n||0)*PRICE_TABLE[sp].price,0); }
 function batchBuckets(b){ return Object.values(b.items).reduce((a,c)=>a+(c||0),0); }
 function summary(){
@@ -265,15 +298,17 @@ function summary(){
   const recvSpec={}; SPECS.forEach(s=>recvSpec[s]=(state.ledger.bucketsBySpec[s]||0)+specTot[s]);
   const leftSpec={}; SPECS.forEach(s=>leftSpec[s]=Math.max(recvSpec[s]-batchSpecTot[s],0));
   const unredeemed = SPECS.reduce((sum,sp)=>sum+leftSpec[sp]*PRICE_TABLE[sp].price,0);
-  const donated = state.cases.filter(c=>c.status==="done").reduce((sum,c)=>sum+c.money,0);
+  const donated = state.cases.filter(c=>c.status==="done").reduce((sum,c)=>sum+Number(c.money||0),0);
   const undonated = Math.max(redeemed-donated,0);
   const keys=new Set();
-  state.board.forEach(r=>{ keys.add(MERGE_KINDS.includes(r.kind)?r.kind+"|"+r.name:"p|"+r.phone); });
+  state.board.forEach(r=>{ keys.add(MERGE_KINDS.includes(r.kind)?r.kind+"|"+r.name:"p|"+(r.phone||r.id)); });
   return {specTot, redeemed, unredeemed, donated, undonated, batchSpecTot, recvSpec, leftSpec,
     totalBuckets:Object.values(specTot).reduce((a,c)=>a+c,0),
     leftBuckets:Object.values(leftSpec).reduce((a,c)=>a+c,0),
     totalTimes:state.board.length, totalPeople:keys.size};
 }
+
+/* ============ 渲染 ============ */
 function renderDash(){
   const s=summary();
   $("kpis").innerHTML=`
@@ -299,12 +334,12 @@ function renderBoard(){
   const kind=$("f-kind").value, kw=$("f-kw").value.trim().toLowerCase();
   let list=[...state.board];
   if(kind!=="all") list=list.filter(x=>x.kind===kind);
-  if(kw) list=list.filter(x=>(x.name+x.phone).toLowerCase().includes(kw));
+  if(kw) list=list.filter(x=>((x.name||"")+(x.phone||"")).toLowerCase().includes(kw));
   list.sort((a,b)=>b.buckets-a.buckets);
   $("board-table").innerHTML=`
     <tr><th>类型</th><th>名称</th><th>手机号</th><th>规格</th><th>桶数</th><th>日期</th><th>善款</th><th></th></tr>
-    ${list.map((r,i)=>{
-      const k=KIND_MAP[r.kind];
+    ${list.map(r=>{
+      const k=KIND_MAP[r.kind]||KIND_MAP.person;
       const idx=state.board.indexOf(r);
       return `<tr>
         <td><span class="badge ${k.cls}">${k.label}</span></td>
@@ -325,18 +360,18 @@ function renderCases(){
         <b>${c.region}</b>
         <span class="st ${c.status==="done"?"done":"wait"}">${c.status==="done"?"已拨付":"待拨付"}</span>
       </div>
-      <p class="note" style="margin:8px 0">${c.desc}</p>
+      <p class="note" style="margin:8px 0">${c.desc||""}</p>
       <div style="display:flex;flex-wrap:wrap;gap:16px;font-size:13px;margin-top:6px">
         <span>帮扶金额 <b class="money">¥${fmt(c.money)}</b></span>
-        <span>资金来源 ${c.source}</span>
-        <span>公示日期 ${c.date}</span>
-        <span>编号 ${c.id}</span>
+        <span>资金来源 ${c.source||""}</span>
+        <span>公示日期 ${c.date||""}</span>
+        <span>编号 ${c.code||c.id||""}</span>
       </div>
       <div class="row-acts" style="margin-top:12px">
         <button class="btn btn-line btn-sm" onclick="openCase(${i})">编辑</button>
         <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delCase(${i})">删除</button>
       </div>
-    </div>`).join("");
+    </div>`).join("")||`<p class="note" style="text-align:center;padding:20px 0">暂无帮扶记录</p>`;
 }
 function renderBatches(){
   $("batch-list").innerHTML=state.batches.map((b,i)=>`
@@ -345,13 +380,13 @@ function renderBatches(){
         <b>${b.time}</b>
         <span class="money">¥${batchMoney(b).toFixed(2)}</span>
       </div>
-      <div class="spec-line">规格明细：${SPECS.map(sp=>`${sp}×${fmt(b.items[sp]||0)}`).join(" · ")}</div>
+      <div class="spec-line">规格明细：${SPECS.map(sp=>`${sp}×${fmt(b.items[sp]||0)}`).join(" · ")} · 合计 ${fmt(batchBuckets(b))} 桶</div>
       <div class="note" style="margin-top:6px">转交 ${b.org} ｜ ${b.note}</div>
       <div class="row-acts" style="margin-top:12px">
         <button class="btn btn-line btn-sm" onclick="openBatch(${i})">编辑</button>
         <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delBatch(${i})">删除</button>
       </div>
-    </div>`).join("");
+    </div>`).join("")||`<p class="note" style="text-align:center;padding:20px 0">暂无批次</p>`;
 }
 function renderCost(){
   const s=summary();
@@ -373,21 +408,35 @@ function renderCost(){
       <tr><td>募捐成本占募集比例</td><td class="money">${Math.min(costRate,100).toFixed(1)}%</td><td class="note">募捐成本 ÷ 累计募集</td></tr>
     </table>`;
 }
+function syncRateInputs(){
+  $("rate-raise").value = state.ledger.rateRaise==null?3:state.ledger.rateRaise;
+  $("rate-mgmt").value = state.ledger.rateMgmt==null?10:state.ledger.rateMgmt;
+}
+async function saveRate(key, inputId){
+  const v = Number($(inputId).value||0);
+  if(key==="rate_raise") state.ledger.rateRaise=v; else state.ledger.rateMgmt=v;
+  logAction("修改计提比例", `募捐成本 ${state.ledger.rateRaise}% · 管理费用 ${state.ledger.rateMgmt}%`);
+  if(API_ON){ try{ await AXH_SB.setConfig(key, v); }catch(e){ alert("保存失败："+e.message); } }
+  else save();
+  renderCost();
+}
+
+/* ============ 弹窗 ============ */
 let sheetMode="", sheetIndex=-1;
 function openRecord(i){
   sheetMode="record"; sheetIndex=i==null?-1:i;
-  const r=sheetIndex>=0?state.board[sheetIndex]:{kind:"person",name:"",phone:"",spec:"6.8L",buckets:1,date:"2026-11-27",time:"",masked:false};
+  const r=sheetIndex>=0?state.board[sheetIndex]:{kind:"person",name:"",phone:"",spec:"6.8L",buckets:1,date:new Date().toISOString().slice(0,10),time:"",masked:false};
   $("sheet-title").textContent=sheetIndex>=0?"编辑回收登记":"新增回收登记";
   $("sheet-body").innerHTML=`
     <div class="form-grid">
       <div class="field"><label>类型</label><select id="f-kind2">
         ${Object.entries(KIND_MAP).map(([k,v])=>`<option value="${k}" ${r.kind===k?"selected":""}>${v.label}</option>`).join("")}</select></div>
-      <div class="field"><label>名称 / 称谓</label><input id="f-name" value="${r.name}"></div>
-      <div class="field"><label>手机号</label><input id="f-phone" value="${r.phone}"></div>
+      <div class="field"><label>名称 / 称谓</label><input id="f-name" value="${r.name||""}"></div>
+      <div class="field"><label>手机号</label><input id="f-phone" value="${r.phone||""}"></div>
       <div class="field"><label>规格</label><select id="f-spec">
         ${SPECS.map(sp=>`<option value="${sp}" ${r.spec===sp?"selected":""}>${sp}</option>`).join("")}</select></div>
-      <div class="field"><label>桶数</label><input type="number" id="f-buckets" min="1" value="${r.buckets}"></div>
-      <div class="field"><label>日期</label><input type="date" id="f-date" value="${r.date}"></div>
+      <div class="field"><label>桶数</label><input type="number" id="f-buckets" min="1" value="${r.buckets||1}"></div>
+      <div class="field"><label>日期</label><input type="date" id="f-date" value="${r.date||""}"></div>
       <div class="field"><label>时间（可选）</label><input id="f-time" value="${r.time||""}" placeholder="如 11-27 10:30"></div>
       <div class="field"><label>名称是否加密</label><select id="f-masked"><option value="0" ${!r.masked?"selected":""}>否（全称/称谓展示）</option><option value="1" ${r.masked?"selected":""}>是（星号加密）</option></select></div>
     </div>`;
@@ -395,84 +444,130 @@ function openRecord(i){
 }
 function openCase(i){
   sheetMode="case"; sheetIndex=i==null?-1:i;
-  const c=sheetIndex>=0?state.cases[sheetIndex]:{id:"",region:"",status:"wait",desc:"",money:0,source:"",date:"待公示"};
+  const c=sheetIndex>=0?state.cases[sheetIndex]:{code:"",region:"",status:"wait",desc:"",money:0,source:"",date:"待公示"};
   $("sheet-title").textContent=sheetIndex>=0?"编辑帮扶对象":"新增帮扶对象";
   $("sheet-body").innerHTML=`
     <div class="form-grid">
-      <div class="field"><label>编号</label><input id="f-id" value="${c.id}"></div>
+      <div class="field"><label>编号</label><input id="f-code" value="${c.code||c.id||""}"></div>
       <div class="field"><label>状态</label><select id="f-status">
         <option value="wait" ${c.status==="wait"?"selected":""}>待拨付</option>
         <option value="done" ${c.status==="done"?"selected":""}>已拨付</option></select></div>
-      <div class="field"><label>帮扶对象 / 地区</label><input id="f-region" value="${c.region}"></div>
-      <div class="field"><label>帮扶金额（元）</label><input type="number" id="f-money" min="0" value="${c.money}"></div>
-      <div class="field"><label>资金来源</label><input id="f-source" value="${c.source}"></div>
-      <div class="field"><label>公示日期</label><input id="f-date" value="${c.date}"></div>
-      <div class="field full"><label>帮扶说明</label><textarea id="f-desc" rows="3">${c.desc}</textarea></div>
+      <div class="field"><label>帮扶对象 / 地区</label><input id="f-region" value="${c.region||""}"></div>
+      <div class="field"><label>帮扶金额（元）</label><input type="number" id="f-money" min="0" value="${c.money||0}"></div>
+      <div class="field"><label>资金来源</label><input id="f-source" value="${c.source||""}"></div>
+      <div class="field"><label>公示日期</label><input id="f-date" value="${c.date||""}"></div>
+      <div class="field full"><label>帮扶说明</label><textarea id="f-desc" rows="3">${c.desc||""}</textarea></div>
     </div>`;
   $("mask").classList.add("show");
 }
 function openBatch(i){
   sheetMode="batch"; sheetIndex=i==null?-1:i;
-  const b=sheetIndex>=0?state.batches[sheetIndex]:{time:"2026-11-27",items:{"6.8L":0,"15L":0,"16.8L":0},org:"",note:""};
+  const b=sheetIndex>=0?state.batches[sheetIndex]:{time:new Date().toISOString().slice(0,10),items:{"6.8L":0,"15L":0,"16.8L":0},org:"",note:""};
   $("sheet-title").textContent=sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
   $("sheet-body").innerHTML=`
     <div class="form-grid">
-      <div class="field"><label>批次日期</label><input type="date" id="f-time" value="${b.time}"></div>
-      <div class="field"><label>转交机构</label><input id="f-org" value="${b.org}"></div>
+      <div class="field"><label>批次日期</label><input type="date" id="f-time" value="${b.time||""}"></div>
+      <div class="field"><label>转交机构</label><input id="f-org" value="${b.org||""}"></div>
       ${SPECS.map(sp=>`<div class="field"><label>${sp} 桶数（单价 ¥${PRICE_TABLE[sp].price.toFixed(3)}/桶）</label><input type="number" min="0" id="f-${sp}" value="${b.items[sp]||0}"></div>`).join("")}
-      <div class="field full"><label>备注说明</label><textarea id="f-note" rows="2">${b.note}</textarea></div>
+      <div class="field full"><label>备注说明</label><textarea id="f-note" rows="2">${b.note||""}</textarea></div>
     </div>`;
   $("mask").classList.add("show");
 }
 function closeSheet(){ $("mask").classList.remove("show"); }
-function openChangePwd(){
-  sheetMode="pwd"; sheetIndex=-1;
-  $("sheet-title").textContent="修改登录密码";
-  $("sheet-body").innerHTML=`
-    <div class="form-grid">
-      <div class="field full"><label>原密码</label><input type="password" id="p-old"></div>
-      <div class="field"><label>新密码（至少 4 位）</label><input type="password" id="p-new"></div>
-      <div class="field"><label>确认新密码</label><input type="password" id="p-cf"></div>
-    </div>`;
-  $("mask").classList.add("show");
-}
-function submitSheet(){
-  let act, detail;
-  if(sheetMode==="record"){
-    const rec={kind:$("f-kind2").value,name:$("f-name").value.trim(),phone:$("f-phone").value.trim(),
-      spec:$("f-spec").value,buckets:Math.max(1,Number($("f-buckets").value)||1),date:$("f-date").value,
-      time:$("f-time").value.trim(),masked:$("f-masked").value==="1"};
-    if(!rec.name||!rec.phone){ alert("请填写名称与手机号"); return; }
-    act = sheetIndex>=0?"编辑回收登记":"新增回收登记";
-    detail = `${rec.name} · ${rec.spec} ${fmt(rec.buckets)} 桶 · ${rec.phone}`;
-    if(sheetIndex>=0) state.board[sheetIndex]=rec; else state.board.push(rec);
-  }else if(sheetMode==="case"){
-    const c={id:$("f-id").value.trim(),region:$("f-region").value.trim(),status:$("f-status").value,
-      desc:$("f-desc").value.trim(),money:Math.max(0,Number($("f-money").value)||0),
-      source:$("f-source").value.trim(),date:$("f-date").value.trim()};
-    act = sheetIndex>=0?"编辑帮扶对象":"新增帮扶对象";
-    detail = `${c.region} · ¥${fmt(c.money)} · ${c.status==="done"?"已拨付":"待拨付"}`;
-    if(sheetIndex>=0) state.cases[sheetIndex]=c; else state.cases.push(c);
-  }else if(sheetMode==="batch"){
-    const items={}; SPECS.forEach(sp=>items[sp]=Math.max(0,Number($("f-"+sp).value)||0));
-    const b={time:$("f-time").value,items,org:$("f-org").value.trim(),note:$("f-note").value.trim()};
-    act = sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
-    detail = `${b.time} · ${b.org} · 兑换 ¥${batchMoney(b).toFixed(2)}`;
-    if(sheetIndex>=0) state.batches[sheetIndex]=b; else state.batches.push(b);
-  }else if(sheetMode==="pwd"){
-    const old=$("p-old").value.trim(), nw=$("p-new").value.trim(), cf=$("p-cf").value.trim();
-    if(hashPwd(old)!==getPwdHash()){ alert("原密码不正确"); return; }
-    if(nw.length<4){ alert("新密码至少 4 位"); return; }
-    if(nw!==cf){ alert("两次输入的新密码不一致"); return; }
-    localStorage.setItem(PWD_KEY, hashPwd(nw));
-    act="修改密码"; detail="后台登录密码已更新";
+
+async function submitSheet(){
+  let act="", detail="";
+  const btn=$("sheet-save"); if(btn){ btn.disabled=true; btn.textContent="保存中..."; }
+  try{
+    if(sheetMode==="record"){
+      const rec={kind:$("f-kind2").value,name:$("f-name").value.trim(),phone:$("f-phone").value.trim(),
+        spec:$("f-spec").value,buckets:Math.max(1,Number($("f-buckets").value)||1),date:$("f-date").value,
+        time:$("f-time").value.trim(),masked:$("f-masked").value==="1"};
+      if(!rec.name||!rec.phone){ alert("请填写名称与手机号"); return; }
+      act = sheetIndex>=0?"编辑回收登记":"新增回收登记";
+      detail = `${rec.name} · ${rec.spec} ${fmt(rec.buckets)} 桶 · ${rec.phone}`;
+      if(API_ON){
+        const cur = sheetIndex>=0?state.board[sheetIndex]:null;
+        if(cur && cur.id) await AXH_SB.updateRecord(cur.id, rec); else await AXH_SB.addRecord(rec);
+      }else{
+        if(sheetIndex>=0) state.board[sheetIndex]=rec; else state.board.push(rec);
+      }
+    }else if(sheetMode==="case"){
+      const c={code:$("f-code").value.trim(),region:$("f-region").value.trim(),status:$("f-status").value,
+        desc:$("f-desc").value.trim(),money:Math.max(0,Number($("f-money").value)||0),
+        source:$("f-source").value.trim(),date:$("f-date").value.trim()};
+      if(!c.region){ alert("请填写帮扶对象/地区"); return; }
+      act = sheetIndex>=0?"编辑帮扶对象":"新增帮扶对象";
+      detail = `${c.region} · ¥${fmt(c.money)} · ${c.status==="done"?"已拨付":"待拨付"}`;
+      if(API_ON){
+        const cur = sheetIndex>=0?state.cases[sheetIndex]:null;
+        if(cur && cur.id) await AXH_SB.updateCase(cur.id, c); else await AXH_SB.addCase(c);
+      }else{
+        c.id = sheetIndex>=0?state.cases[sheetIndex].id:(c.code||"C-新增");
+        if(sheetIndex>=0) state.cases[sheetIndex]=c; else state.cases.push(c);
+      }
+    }else if(sheetMode==="batch"){
+      const items={}; SPECS.forEach(sp=>items[sp]=Math.max(0,Number($("f-"+sp).value)||0));
+      const b={time:$("f-time").value,items,org:$("f-org").value.trim(),note:$("f-note").value.trim()};
+      act = sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
+      detail = `${b.time} · ${b.org} · 兑换 ¥${batchMoney(b).toFixed(2)}`;
+      if(API_ON){
+        const cur = sheetIndex>=0?state.batches[sheetIndex]:null;
+        if(cur && cur.id) await AXH_SB.updateBatch(cur.id, b); else await AXH_SB.addBatch(b);
+      }else{
+        if(sheetIndex>=0) state.batches[sheetIndex]=b; else state.batches.push(b);
+      }
+    }
+    logAction(act, detail);
+    if(!API_ON) save();
+    closeSheet();
+    await reload();
+  }catch(e){
+    alert("保存失败："+(e.message||e));
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent="保存"; }
   }
-  logAction(act, detail);
-  save(); closeSheet(); renderAll();
 }
-function delRecord(i){ if(confirm("确定删除该条回收登记？")){ const r=state.board[i]; logAction("删除回收登记",`${r.name} · ${r.spec} ${fmt(r.buckets)} 桶`); state.board.splice(i,1); save(); renderAll(); } }
-function delCase(i){ if(confirm("确定删除该帮扶对象？")){ const c=state.cases[i]; logAction("删除帮扶对象",`${c.region} · ¥${fmt(c.money)}`); state.cases.splice(i,1); save(); renderAll(); } }
-function delBatch(i){ if(confirm("确定删除该捐赠批次？")){ const b=state.batches[i]; logAction("删除捐赠批次",`${b.time} · ¥${batchMoney(b).toFixed(2)}`); state.batches.splice(i,1); save(); renderAll(); } }
+async function delRecord(i){
+  const r=state.board[i]; if(!r) return;
+  if(!confirm("确定删除该条回收登记？")) return;
+  logAction("删除回收登记", `${r.name} · ${r.spec} ${fmt(r.buckets)} 桶`);
+  try{
+    if(API_ON && r.id) await AXH_SB.delRecord(r.id); else state.board.splice(i,1);
+    if(!API_ON) save();
+    await reload();
+  }catch(e){ alert("删除失败："+(e.message||e)); }
+}
+async function delCase(i){
+  const c=state.cases[i]; if(!c) return;
+  if(!confirm("确定删除该帮扶对象？")) return;
+  logAction("删除帮扶对象", `${c.region} · ¥${fmt(c.money)}`);
+  try{
+    if(API_ON && c.id) await AXH_SB.delCase(c.id); else state.cases.splice(i,1);
+    if(!API_ON) save();
+    await reload();
+  }catch(e){ alert("删除失败："+(e.message||e)); }
+}
+async function delBatch(i){
+  const b=state.batches[i]; if(!b) return;
+  if(!confirm("确定删除该捐赠批次？")) return;
+  logAction("删除捐赠批次", `${b.time} · ¥${batchMoney(b).toFixed(2)}`);
+  try{
+    if(API_ON && b.id) await AXH_SB.delBatch(b.id); else state.batches.splice(i,1);
+    if(!API_ON) save();
+    await reload();
+  }catch(e){ alert("删除失败："+(e.message||e)); }
+}
+function resetData(){
+  if(API_ON){ alert("在线模式下数据存于 Supabase，如需清空请在数据库侧操作（TRUNCATE 对应表）。"); return; }
+  if(confirm("确定清空当前后台数据并恢复演示种子？")){ state=seedState(); logAction("重置演示数据","已恢复内置演示台账"); save(); renderAll(); }
+}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="爱心回收台账.json"; a.click();
+}
+
+/* ============ 导航与启动 ============ */
 document.querySelectorAll("#tabs button").forEach(btn=>{
   btn.addEventListener("click",()=>{
     document.querySelectorAll("#tabs button").forEach(b=>b.classList.remove("on"));
@@ -481,17 +576,23 @@ document.querySelectorAll("#tabs button").forEach(btn=>{
   });
 });
 function renderAll(){ renderDash(); renderBoard(); renderCases(); renderBatches(); renderCost(); renderLogs(); }
-load();
-gateAuth();
-$("rate-raise").value=state.ledger.rateRaise;
-$("rate-mgmt").value=state.ledger.rateMgmt;
-renderAll();
-["rate-raise","rate-mgmt"].forEach(id=>$(id).addEventListener("change",()=>{
-  state.ledger.rateRaise=Number($("rate-raise").value)||0;
-  state.ledger.rateMgmt=Number($("rate-mgmt").value)||0;
-  logAction("修改计提比例",`募捐成本 ${state.ledger.rateRaise}% · 管理费用 ${state.ledger.rateMgmt}%`);
-  save(); renderCost();
-}));
+
+(async function boot(){
+  $("mode-tag").textContent = API_ON ? "在线模式" : "演示模式";
+  $("login-sub").textContent = API_ON ? "Supabase 账号登录 · 仅限授权人员" : "爱心回收台账管理 · 仅限授权人员（默认密码 8888）";
+  if(API_ON){
+    $("login-email").style.display="block";
+    if(AXH_SB.isSignedIn()){
+      try{ await loadFromApi(); $("login-mask").style.display="none"; }
+      catch(e){ AXH_SB.signOut(); }
+    }
+  }else{
+    load(); gateAuth();
+  }
+  syncRateInputs();
+  $("rate-note").textContent = API_ON ? "比例保存在 Supabase sys_config，公示页实时读取。" : "比例保存在本浏览器，公示页同浏览器可见。";
+  renderAll();
+})();
 </script>
 </body>
 </html>

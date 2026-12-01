@@ -1,22 +1,37 @@
 # 京百泉 · 爱心回收公益公示平台
 
-空桶回收变现阶段，总量直接挂到「爱心回收」公益公示 H5。纯静态站点，无需后端即可运行，Vercel 导入仓库即自动部署。
+空桶回收变现阶段，总量直接挂到「爱心回收」公益公示 H5。纯静态站点，Vercel 导入即自动部署；数据层可选 Supabase。
 
 ## 文件结构
 
 ```
 .
-├── index.html    # 公示页（首页 / 爱心榜 / 捐赠公示 / 项目说明 四视图）
-├── app.js        # 公示页逻辑（汇总口径、榜单合并、实时推送、成本板块）
-└── admin.html    # 后台管理面板（看板 / 台账 / 帮扶 / 批次 / 成本 / 日志）
+├── index.html              # 公示页（首页 / 爱心榜 / 捐赠公示 / 项目说明）
+├── app.js                  # 公示页逻辑（汇总口径、榜单合并、实时渲染、成本板块）
+├── admin.html              # 后台管理（看板 / 台账 / 帮扶 / 批次 / 成本 / 日志）
+├── supabase/
+│   ├── config.js           # 连接配置（本地自带，不进仓库）
+│   ├── config.example.js   # 配置模板
+│   ├── client.js           # 纯 fetch 接口层，暴露 window.AXH_SB
+│   ├── boot.js             # 公示页后端引导（未配置时自动跳过）
+│   ├── schema.sql          # 建表 + 汇总函数 + RLS
+│   └── README.md           # 数据库接入说明
+└── vercel.json
 ```
 
-## 页面说明
+## 两种运行模式（自动切换，无需改代码）
 
-- **index.html**：移动端 H5，四视图切换。数据源优先读 localStorage 键 `axh_admin_state_v1`（由 admin.html 写入），无则用内置演示种子。
-- **admin.html**：默认密码 `8888`（可在后台「修改密码」，存 `axh_admin_pwd_hash`），写入同一 localStorage 键，前后台同源同口径。
+| | 演示模式 | 在线模式 |
+| --- | --- | --- |
+| 触发条件 | `supabase/config.js` 里 url / anonKey 为空 | 填入有效的 Project URL + anonKey |
+| 数据存储 | 浏览器 localStorage | Supabase Postgres |
+| 后台登录 | 密码 `8888` | Supabase Auth 邮箱 + 密码 |
+| 多人共享 | 不支持，各自看自己的 | 支持，所有人看到同一份公示 |
+| 数据自动刷新 | 每 9 秒模拟一条（仅演示） | 每 60 秒从后端同步，切回前台立即刷新 |
 
-## 统计口径（前后台一致）
+填充 `supabase/config.js` 后无需改任何页面代码，刷新即进入在线模式。
+
+## 统计口径（前后台与数据库函数三处一致）
 
 | 指标 | 口径 |
 | --- | --- |
@@ -27,22 +42,25 @@
 | 参与人数 / 人次 | 企业、个体、单位同名合并；个人按记录独立计次 |
 
 单价表（`PRICE_TABLE`）：6.8L 0.108 元/桶、15L 0.198 元/桶、16.8L 0.216 元/桶。
+修改单价需同时改 `app.js` 的 `PRICE_TABLE`、`admin.html` 的 `PRICE_TABLE`、`schema.sql` 的 `price_of()`。
 
-## 部署到 Vercel（自动部署）
+## 上线步骤
 
-1. 打开 https://vercel.com/new ，用 GitHub 账号登录。
-2. Import Git Repository → 选择 `jingbaiquan-recycle-h5`。
-3. Framework Preset 选 **Other**，Build Command 留空，Output Directory 留空，直接 Deploy。
-4. 约 30 秒后拿到 `https://xxx.vercel.app` 域名；以后每次 push 到 `main` 自动重新部署。
-5. 后台地址 = 域名 + `/admin.html`。
+1. **建库**（在线模式必需）：Supabase 新建项目 → SQL Editor 执行 `supabase/schema.sql` → Authentication → Users 建管理员账号。
+2. **填配置**：`supabase/config.js` 填入 Project URL 与 anon key（参考 `config.example.js`）。
+3. **上 Vercel**：https://vercel.com/new → 导入本仓库 → Framework 选 Other，Build/Output 留空 → Deploy。
+4. **访问**：公示页 `https://你的域名/`；后台 `https://你的域名/admin.html`。
 
-## 数据说明（重要）
+以后每次 push 到 `main`，Vercel 自动重新部署。
 
-当前为 **localStorage 单浏览器** 版本：后台录入的数据只存在录入者自己的浏览器里，其他人打开公示页看到的是演示种子数据。
+## 权限模型
 
-正式对外公示前，需将 `app.js` 中的 `hydrateFromAdmin()` 与 `admin.html` 中的 `readState()/writeState()` 改为后端接口（Supabase 或自建 Node+MySQL），即可实现多人共享数据。接入点已在两个文件中预留标记。
+- 匿名用户只能读公示数据（登记 / 批次 / 帮扶 / 配置 / 日志），不能写任何表。
+- 只有 Supabase Auth 登录后的账号可增删改。
+- 因此后台在在线模式下必须邮箱 + 密码登录，演示密码 8888 仅在演示模式生效。
 
 ## 备注
 
-- 页面依赖外部字体与桶图 CDN，国内访问建议自行下载到本地 `assets/` 目录后改引用。
-- 海外免费部署（Vercel / Supabase）域名无法国内 ICP 备案，微信内打开可能出现风险提示，正式对外推广建议使用已备案域名。
+- 页面依赖外部字体与桶图 CDN，国内访问建议下载到本地 `assets/` 后改引用。
+- Vercel / Supabase 海外免费域名无法国内 ICP 备案，微信内打开可能出现风险提示，正式推广建议用已备案域名。
+- Supabase 免费版：数据库 500 MB、月出流量 5 GB、50,000 MAU；连续 7 天无请求会休眠，首次访问自动唤醒。

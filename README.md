@@ -10,8 +10,8 @@
 ├── app.js                  # 公示页逻辑（汇总口径、榜单合并、实时渲染、成本板块）
 ├── admin.html              # 后台管理（看板 / 台账 / 帮扶 / 批次 / 成本 / 日志）
 ├── supabase/
-│   ├── config.js           # 连接配置（本地自带，不进仓库）
-│   ├── config.example.js   # 配置模板
+│   ├── config.js           # 连接配置（填 key 即切在线模式）
+│   ├── config.example.js   # 同上的模板副本
 │   ├── client.js           # 纯 fetch 接口层，暴露 window.AXH_SB
 │   ├── boot.js             # 公示页后端引导（未配置时自动跳过）
 │   ├── schema.sql          # 建表 + 汇总函数 + RLS
@@ -19,7 +19,7 @@
 └── vercel.json
 ```
 
-## 两种运行模式（自动切换，无需改代码）
+## 两种运行模式（自动切换，不改代码）
 
 | | 演示模式 | 在线模式 |
 | --- | --- | --- |
@@ -27,11 +27,11 @@
 | 数据存储 | 浏览器 localStorage | Supabase Postgres |
 | 后台登录 | 密码 `8888` | Supabase Auth 邮箱 + 密码 |
 | 多人共享 | 不支持，各自看自己的 | 支持，所有人看到同一份公示 |
-| 数据自动刷新 | 每 9 秒模拟一条（仅演示） | 每 60 秒从后端同步，切回前台立即刷新 |
+| 数据刷新 | 每 9 秒模拟一条（仅演示） | 每 60 秒从后端同步，切回前台立即刷新 |
 
-填充 `supabase/config.js` 后无需改任何页面代码，刷新即进入在线模式。
+填完 `supabase/config.js` 并 push，30 秒后 Vercel 自动重新部署即完成切换。
 
-## 统计口径（前后台与数据库函数三处一致）
+## 统计口径（前端、后台、数据库函数三处一致）
 
 | 指标 | 口径 |
 | --- | --- |
@@ -42,16 +42,16 @@
 | 参与人数 / 人次 | 企业、个体、单位同名合并；个人按记录独立计次 |
 
 单价表（`PRICE_TABLE`）：6.8L 0.108 元/桶、15L 0.198 元/桶、16.8L 0.216 元/桶。
-修改单价需同时改 `app.js` 的 `PRICE_TABLE`、`admin.html` 的 `PRICE_TABLE`、`schema.sql` 的 `price_of()`。
+改单价需同时改 `app.js` 与 `admin.html` 的 `PRICE_TABLE`、`schema.sql` 的 `price_of()`。
 
 ## 上线步骤
 
-1. **建库**（在线模式必需）：Supabase 新建项目 → SQL Editor 执行 `supabase/schema.sql` → Authentication → Users 建管理员账号。
-2. **填配置**：`supabase/config.js` 填入 Project URL 与 anon key（参考 `config.example.js`）。
+1. **建库**：Supabase 新建项目 → SQL Editor 执行 `supabase/schema.sql` → Authentication → Users 建管理员账号。
+2. **填配置**：编辑 `supabase/config.js` 填入 Project URL 与 anon key，提交。
 3. **上 Vercel**：https://vercel.com/new → 导入本仓库 → Framework 选 Other，Build/Output 留空 → Deploy。
 4. **访问**：公示页 `https://你的域名/`；后台 `https://你的域名/admin.html`。
 
-以后每次 push 到 `main`，Vercel 自动重新部署。
+之后每次 push 到 `main`，Vercel 自动重新部署。
 
 ## 权限模型
 

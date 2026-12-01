@@ -1,0 +1,6 @@
+# 本地/敏感配置（不入库）
+supabase/config.js
+
+# 系统文件
+.DS_Store
+Thumbs.db

@@ -1,242 +1,361 @@
-/* 爱心回收 · 公益公示平台 · 页面逻辑 */
+/* 爱心回收 · 公益公示平台 · 页面逻辑
+ * 数据全部来自 Supabase（与后台 admin.html 同一套表和口径）
+ * 金额一律优先使用单据快照价 snap_price，缺失才回落到当前价目
+ */
 const $ = id => document.getElementById(id);
-const fmt = n => Number(n).toLocaleString("zh-CN");
-function maskPhone(p){ return p.slice(0,3)+"****"+p.slice(7); }
-const surnames = ["张","李","王","刘","陈","杨","赵","黄","周","吴","徐","孙","马","朱","胡","郭","何","林"];
-const sexes = ["先生","女士"];
-const entPlain = ["福聚成餐饮有限公司","云溪茶楼","鼎盛棋牌室","恒信商贸有限公司","悦享养生馆","清源服务部"];
-const entMasked = ["京***茶社","**商贸有限公司","**棋牌室","云***餐饮","**养生馆"];
-const indPlain = ["老王粮油店","姐妹小吃铺","张记便利店","李姐果蔬店"];
-const indMasked = ["**便利店","李***小吃铺","**果蔬店","王***粮油店"];
-const instPlain = ["区图书馆","密云区实验中学","社区卫生服务站","老年活动中心"];
-const instMasked = ["**服务中心","区***站","**活动中心"];
-const PRICE_TABLE = {"6.8L":{weight:0.12, price:0.108},"15L":{weight:0.22, price:0.198},"16.8L":{weight:0.24, price:0.216}};
-const SPECS = Object.keys(PRICE_TABLE);
-const TODAY = "2026-11-27";
+const fmt = n => Number(n || 0).toLocaleString("zh-CN");
+const pad2 = n => String(n).padStart(2, "0");
+function maskPhone(p){ const s = String(p || ""); return s.length >= 7 ? s.slice(0, 3) + "****" + s.slice(-4) : s; }
+function todayStr(){ const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
 function shiftDate(s, n){
-const [y,m,d] = s.split("-").map(Number);
-const dt = new Date(y, m-1, d); dt.setDate(dt.getDate()+n);
-const p = x => String(x).padStart(2,"0");
-return `${dt.getFullYear()}-${p(dt.getMonth()+1)}-${p(dt.getDate())}`;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(y, m - 1, d); dt.setDate(dt.getDate() + n);
+  return dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate());
 }
-function randPhone(){
-const pre = ["135","136","137","138","139","150","151","152","158","159","186","188","189","133"];
-let s = pre[Math.floor(Math.random()*pre.length)];
-for(let i=0;i<8;i++) s += Math.floor(Math.random()*10);
-return s;
+
+const CFG = window.AXH_SB_CONFIG || {};
+const API_ON = !!(window.AXH_SB && AXH_SB.isConfigured());
+const REST_BASE = String(CFG.url || "").replace(/\/+$/, "") + "/rest/v1";
+
+/* ============ 价目表（来自 bucket_price，后台可维护） ============ */
+let PRICE_TABLE = {};   // 规格 -> { price, active }
+let SPECS = [];         // 对外展示的规格
+const DEFAULT_PRICES = { "6.8L": 0.11, "15L": 0.20, "16.8L": 0.22 };
+const WEIGHTS = { "6.8L": "0.12 斤", "15L": "0.22 斤", "16.8L": "0.24 斤" };
+
+Object.keys(DEFAULT_PRICES).forEach(k => { PRICE_TABLE[k] = { price: DEFAULT_PRICES[k], active: true }; });
+SPECS = Object.keys(DEFAULT_PRICES);
+
+function priceOf(sp){
+  const t = PRICE_TABLE[sp];
+  return (t && Number(t.price) > 0) ? Number(t.price) : 0;
 }
-function nowTime(){
-const d=new Date(),p=n=>String(n).padStart(2,"0");
-return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+/* 单据实际单价：优先快照价 */
+function recPrice(r){
+  const v = Number(r && r.snap_price);
+  if (r && r.snap_price != null && !isNaN(v) && v > 0) return v;
+  return priceOf(r && r.spec);
 }
-const state = {
-ledger:{ recvMoney:1000.00, redeemed:820.00, disposedBuckets:1086,
-  bucketsBySpec:{"6.8L":1700, "15L":1100, "16.8L":1150},
-  cost:{ raise:286.00, mgmt:120.00, third:0.00 } },
-board:[
-  {kind:"enterprise", name:"福聚成餐饮有限公司", masked:false, phone:"13811230001", spec:"16.8L", date:"2026-11-27", buckets:156, time:"11-27 09:30"},
-  {kind:"institution", name:"区图书馆", masked:false, phone:"13811230010", spec:"15L", date:"2026-11-27", buckets:88, time:"11-27 09:05"},
-  {kind:"person", name:"张先生", phone:"13811234567", spec:"15L", date:"2026-11-27", buckets:128, time:"11-27 09:12"},
-  {kind:"enterprise", name:"京***茶社", masked:true, phone:"13922340002", spec:"15L", date:"2026-11-27", buckets:118, time:"11-27 08:40"},
-  {kind:"individual", name:"老王粮油店", masked:false, phone:"13611230006", spec:"6.8L", date:"2026-11-27", buckets:97, time:"11-27 08:05"},
-  {kind:"person", name:"李女士", phone:"13922345678", spec:"15L", date:"2026-11-27", buckets:106, time:"11-27 08:15"},
-  {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13733450003", spec:"16.8L", date:"2026-11-26", buckets:92, time:"11-26 17:22"},
-  {kind:"individual", name:"**便利店", masked:true, phone:"13544560007", spec:"6.8L", date:"2026-11-26", buckets:85, time:"11-26 16:40"},
-  {kind:"person", name:"王女士", phone:"13733456789", spec:"15L", date:"2026-11-26", buckets:88, time:"11-26 16:40"},
-  {kind:"person", name:"刘先生", phone:"15044567890", spec:"6.8L", date:"2026-11-26", buckets:78, time:"11-26 15:05"},
-  {kind:"enterprise", name:"鼎盛棋牌室", masked:false, phone:"15155670004", spec:"15L", date:"2026-11-26", buckets:71, time:"11-26 13:28"},
-  {kind:"individual", name:"姐妹小吃铺", masked:false, phone:"15866780008", spec:"6.8L", date:"2026-11-26", buckets:63, time:"11-26 12:16"},
-  {kind:"person", name:"陈女士", phone:"15155678901", spec:"15L", date:"2026-11-26", buckets:66, time:"11-26 11:38"},
-  {kind:"enterprise", name:"**棋牌室", masked:true, phone:"15266780005", spec:"15L", date:"2026-11-25", buckets:54, time:"11-25 16:47"},
-  {kind:"individual", name:"李***小吃铺", masked:true, phone:"15977890009", spec:"6.8L", date:"2026-11-25", buckets:45, time:"11-25 15:30"},
-  {kind:"person", name:"赵女士", phone:"15877890123", spec:"6.8L", date:"2026-11-25", buckets:47, time:"11-25 14:20"},
-  {kind:"person", name:"黄先生", phone:"15988901234", spec:"6.8L", date:"2026-11-25", buckets:39, time:"11-25 10:11"},
-  {kind:"person", name:"李女士", phone:"13811239988", spec:"6.8L", date:"2026-11-27", buckets:52, time:"11-27 10:35"},
-  {kind:"person", name:"李女士", phone:"13811239988", spec:"15L", date:"2026-11-27", buckets:38, time:"11-27 10:22"},
-  {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:"2026-11-27", buckets:41, time:"11-27 10:08"},
-  {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:"2026-11-27", buckets:27, time:"11-27 09:54"},
-  {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:"2026-11-27", buckets:33, time:"11-27 09:41"},
-],
-feeds:[],
-cases:[
-  {id:"A-2026-003", region:"北京密云 · 某高龄家庭", status:"wait", desc:"两位老人年事已高，无稳定收入，待本批次善款汇总后统一发放生活补助。", money:600, source:"第三批次爱心善款", date:"待公示"},
-  {id:"A-2026-002", region:"河北 · 某残障家庭", status:"done", desc:"家中主要成员残障，子女在读，本次帮扶用于子女学习用品与基本生活补贴。", money:500, source:"第二批次爱心善款", date:"2026-11-20"},
-  {id:"A-2026-001", region:"北京平谷 · 某单亲家庭", status:"done", desc:"单亲抚养两名子女，收入微薄，本次给予秋冬衣物与生活物资帮扶。", money:200, source:"第一批次爱心善款", date:"2026-11-08"},
-],
-batches:[
-  {time:"2026-11-20", items:{"6.8L":500,"15L":400,"16.8L":300}, org:"区红十字会", note:"困难家庭生活补助与物资帮扶"},
-  {time:"2026-11-08", items:{"6.8L":450,"15L":350,"16.8L":250}, org:"合作爱心公益组织", note:"单亲家庭及残障家庭生活补贴"},
-  {time:"2026-10-26", items:{"6.8L":480,"15L":400,"16.8L":300}, org:"区红十字会", note:"秋冬慰问物资发放"},
-  {time:"2026-10-12", items:{"6.8L":400,"15L":320,"16.8L":240}, org:"合作爱心公益组织", note:"困难家庭学业帮扶补贴"},
-]
-};
-(function hydrateFromAdmin(){
-try{
-  const raw=localStorage.getItem("axh_admin_state_v1");
-  if(!raw) return;
-  const a=JSON.parse(raw);
-  if(Array.isArray(a.board)&&a.board.length) state.board=a.board;
-  if(Array.isArray(a.cases)&&a.cases.length) state.cases=a.cases;
-  if(Array.isArray(a.batches)&&a.batches.length) state.batches=a.batches;
-  if(a.ledger){
-    if(a.ledger.bucketsBySpec) state.ledger.bucketsBySpec=a.ledger.bucketsBySpec;
-    if(a.ledger.rateRaise!=null) state.ledger.rateRaise=a.ledger.rateRaise;
-    if(a.ledger.rateMgmt!=null) state.ledger.rateMgmt=a.ledger.rateMgmt;
+function isVolumeSpec(name){ return /^\d+(\.\d+)?\s*L$/i.test(String(name || "").trim()); }
+function normPriceRow(r){
+  const name = String(r.name || r.spec_name || "").trim();
+  let price = r.price;
+  if (price == null || Number(price) <= 0) price = r.unit_price;
+  const active = (r.status !== false) && (r.is_active !== false);
+  return { name: name, price: Number(price || 0), active: active };
+}
+
+/* ============ 轻量 REST（anon key 只读） ============ */
+async function sb(path, opts){
+  opts = opts || {};
+  const res = await fetch(REST_BASE + path, {
+    method: opts.method || "GET",
+    headers: {
+      apikey: CFG.anonKey || "",
+      Authorization: "Bearer " + (CFG.anonKey || ""),
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    }
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!res.ok) {
+    const msg = (data && (data.message || data.hint || data.details)) || ("HTTP " + res.status);
+    throw new Error(msg);
   }
-}catch(e){}
-})();
-function getSummary(){
-const specTot = {}; SPECS.forEach(s=>specTot[s]=0);
-state.board.forEach(r=>{ if(specTot[r.spec]!=null) specTot[r.spec]+=r.buckets; });
-const totalBuckets = Object.values(specTot).reduce((a,c)=>a+c,0);
-const recvMoney = state.ledger.recvMoney;
-const redeemed = state.batches.reduce((sum,b)=>sum+batchMoney(b),0);
-const batchSpecTot = {}; SPECS.forEach(s=>batchSpecTot[s]=0);
-state.batches.forEach(b=>Object.entries(b.items).forEach(([sp,n])=>{ if(batchSpecTot[sp]!=null) batchSpecTot[sp]+=n; }));
-const recvSpec = {}; SPECS.forEach(s=>recvSpec[s]=(state.ledger.bucketsBySpec[s]||0)+specTot[s]);
-const recvBuckets = Object.values(recvSpec).reduce((a,c)=>a+c,0);
-const leftSpec = {}; SPECS.forEach(s=>leftSpec[s]=Math.max(recvSpec[s]-batchSpecTot[s],0));
-const leftBuckets = Object.values(leftSpec).reduce((a,c)=>a+c,0);
-const unredeemed = SPECS.reduce((sum,sp)=>sum+leftSpec[sp]*PRICE_TABLE[sp].price, 0);
-const donated = state.cases.filter(c=>c.status==="done").reduce((sum,c)=>sum+c.money,0);
-const undonated = Math.max(redeemed-donated, 0);
-return {specTot, totalBuckets, recvMoney, redeemed, unredeemed, recvSpec, recvBuckets, leftSpec, leftBuckets, batchSpecTot, donated, undonated};
+  return data;
 }
-function renderStats(){
-const s = getSummary();
-const cases = state.cases;
-const done = cases.filter(c=>c.status==="done").length;
-const wait = cases.length - done;
-const todayBuckets = state.board.filter(r=>r.date===TODAY).reduce((a,c)=>a+c.buckets,0);
-const totalRecv = s.recvBuckets;
-const disposed = SPECS.reduce((sum,sp)=>sum+(s.batchSpecTot[sp]||0),0);
-const pending = s.leftBuckets;
-$("stat-buckets").innerHTML = fmt(todayBuckets)+"<small>桶</small>";
-$("stat-money").textContent = "¥"+s.redeemed.toFixed(2);
-$("stat-families").innerHTML = fmt(cases.length)+"<small>批</small>";
-$("fam-split").innerHTML = `<span class="on">已拨付 ${done}</span> · <span class="wait">待拨付 ${wait}</span>`;
-$("stat-today").innerHTML = fmt(totalRecv)+"<small>桶</small>";
-$("today-split").innerHTML = `<span class="blue">已出 ${fmt(disposed)}</span> · <span class="wait">结余 ${fmt(pending)}</span>`;
-}
-const KIND_MAP = {
-person: {label:"个人", cls:"person"},
-enterprise: {label:"企业", cls:"enterprise"},
-individual: {label:"个体", cls:"individual"},
-institution:{label:"单位", cls:"institution"}
+
+/* ============ 页面状态（全部由数据库填充，无假数据） ============ */
+const state = {
+  ledger: { recvMoney: 0, redeemed: 0, bucketsBySpec: { "6.8L": 0, "15L": 0, "16.8L": 0 }, rateRaise: 3, rateMgmt: 10 },
+  board: [],
+  feeds: [],
+  cases: [],
+  batches: []
 };
+let LAST_ERR = "";
+
+async function loadPrices(){
+  const rows = (await sb("/bucket_price?select=*&order=created_at.asc")) || [];
+  const list = rows.map(normPriceRow).filter(x => x.name && x.price > 0);
+  const used = new Set(state.board.map(r => r.spec).filter(Boolean));
+  state.batches.forEach(b => Object.keys(b.items || {}).forEach(k => used.add(k)));
+
+  PRICE_TABLE = {};
+  list.forEach(p => {
+    if (p.active || used.has(p.name)) PRICE_TABLE[p.name] = { price: p.price, active: p.active };
+  });
+
+  /* 对外价目只展示「容积规格」（6.8L / 15L / 16.8L 这类）+ 台账里实际用到的规格，
+     避免桶厂按重量计价的旧条目（25kg塑料桶 / 吨桶 / 小蓝桶）出现在公益公示页 */
+  SPECS = Object.keys(PRICE_TABLE).filter(name => {
+    const p = PRICE_TABLE[name];
+    return p.active && (isVolumeSpec(name) || used.has(name));
+  });
+  if (!SPECS.length) SPECS = Object.keys(PRICE_TABLE).filter(name => PRICE_TABLE[name].active);
+  if (!SPECS.length) {
+    Object.keys(DEFAULT_PRICES).forEach(k => { PRICE_TABLE[k] = { price: DEFAULT_PRICES[k], active: true }; });
+    SPECS = Object.keys(DEFAULT_PRICES);
+  }
+}
+
+async function loadLive(){
+  const [rec, bat, cas, conf] = await Promise.all([
+    sb("/recycle_record?select=*&order=record_date.desc,created_at.desc"),
+    sb("/donate_batch?select=*&order=batch_date.desc"),
+    sb("/help_target?select=*&order=code.desc"),
+    sb("/sys_config?select=key,value")
+  ]);
+
+  state.board = (rec || []).map(x => ({
+    id: x.id, kind: x.kind, name: x.name, masked: !!x.masked, phone: x.phone,
+    spec: x.spec_name || x.spec, buckets: Number(x.buckets || 0),
+    date: x.record_date, time: x.record_time || "", snap_price: x.snap_price
+  }));
+
+  state.cases = (cas || []).map(x => ({
+    id: x.id, code: x.code, region: x.region, status: x.status,
+    desc: x.description || "", money: Number(x.amount || 0),
+    source: x.source || "", date: x.public_date || "待公示"
+  }));
+
+  state.batches = (bat || []).map(x => ({
+    id: x.id, time: x.batch_date, items: x.items || {}, org: x.org || "", note: x.note || ""
+  }));
+
+  const cfg = {};
+  (conf || []).forEach(row => { cfg[row.key] = row.value; });
+  state.ledger = {
+    bucketsBySpec: cfg.buckets_by_spec || { "6.8L": 0, "15L": 0, "16.8L": 0 },
+    recvMoney: 0,
+    redeemed: 0,
+    rateRaise: cfg.rate_raise == null ? 3 : Number(cfg.rate_raise),
+    rateMgmt: cfg.rate_mgmt == null ? 10 : Number(cfg.rate_mgmt)
+  };
+
+  await loadPrices();
+
+  /* 最新动态：按日期+时间倒序取前 10 条真实记录 */
+  const sorted = [...state.board].sort((a, b) => ((b.date || "") + (b.time || "") > (a.date || "") + (a.time || "")) ? 1 : -1);
+  state.feeds = sorted.slice(0, 10);
+}
+
+/* ============ 汇总口径 ============ */
+function allSpecs(){
+  const set = new Set(SPECS);
+  state.board.forEach(r => { if (r.spec) set.add(r.spec); });
+  state.batches.forEach(b => Object.keys(b.items || {}).forEach(k => { if (k) set.add(k); }));
+  return [...set];
+}
+function batchBuckets(b){ return Object.values(b.items || {}).reduce((a, c) => a + Number(c || 0), 0); }
+function batchMoney(b){ return Object.entries(b.items || {}).reduce((s, [sp, n]) => s + Number(n || 0) * priceOf(sp), 0); }
+function batchSpecText(b){ return Object.entries(b.items || {}).map(([sp, n]) => `${sp}×${fmt(n)}`).join(" · "); }
+
+function getSummary(){
+  const specs = allSpecs();
+  const specTot = {}, batchSpecTot = {}, recvSpec = {}, leftSpec = {};
+  specs.forEach(s => { specTot[s] = 0; batchSpecTot[s] = 0; recvSpec[s] = 0; leftSpec[s] = 0; });
+
+  state.board.forEach(r => { if (specTot[r.spec] != null) specTot[r.spec] += Number(r.buckets || 0); });
+  state.batches.forEach(b => Object.entries(b.items || {}).forEach(([sp, n]) => {
+    if (batchSpecTot[sp] != null) batchSpecTot[sp] += Number(n || 0);
+  }));
+
+  const ledger = state.ledger.bucketsBySpec || {};
+  specs.forEach(sp => {
+    recvSpec[sp] = Number(ledger[sp] || 0) + specTot[sp];
+    leftSpec[sp] = Math.max(recvSpec[sp] - batchSpecTot[sp], 0);
+  });
+
+  const redeemed = state.batches.reduce((s, b) => s + batchMoney(b), 0);
+  const unredeemed = specs.reduce((s, sp) => s + leftSpec[sp] * priceOf(sp), 0);
+  const totalBuckets = Object.values(specTot).reduce((a, c) => a + c, 0);
+  const recvBuckets = Object.values(recvSpec).reduce((a, c) => a + c, 0);
+  const leftBuckets = Object.values(leftSpec).reduce((a, c) => a + c, 0);
+  const donated = state.cases.filter(c => c.status === "done").reduce((s, c) => s + Number(c.money || 0), 0);
+  const undonated = Math.max(redeemed - donated, 0);
+
+  return { specs, specTot, batchSpecTot, recvSpec, leftSpec,
+    redeemed, unredeemed, totalBuckets, recvBuckets, leftBuckets, donated, undonated };
+}
+
+/* ============ 首页 ============ */
+function renderStats(){
+  const s = getSummary();
+  const TODAY = todayStr();
+  const todayBuckets = state.board.filter(r => r.date === TODAY).reduce((a, c) => a + Number(c.buckets || 0), 0);
+  const done = state.cases.filter(c => c.status === "done").length;
+  const wait = state.cases.length - done;
+  const disposed = Object.values(s.batchSpecTot).reduce((a, c) => a + c, 0);
+
+  $("stat-buckets").innerHTML = fmt(todayBuckets) + "<small>桶</small>";
+  $("stat-money").textContent = "¥" + s.redeemed.toFixed(2);
+  $("stat-families").innerHTML = fmt(state.cases.length) + "<small>批</small>";
+  $("fam-split").innerHTML = `<span class="on">已拨付 ${done}</span> · <span class="wait">待拨付 ${wait}</span>`;
+  $("stat-today").innerHTML = fmt(s.recvBuckets) + "<small>桶</small>";
+  $("today-split").innerHTML = `<span class="blue">已出 ${fmt(disposed)}</span> · <span class="wait">结余 ${fmt(s.leftBuckets)}</span>`;
+}
+
+/* 价目表容器：优先用带 id 的容器；否则就地改造首页静态价目块（保留表头、清掉写死的行） */
+function priceTableHost(){
+  let el = $("price-table-body");
+  if (el) return el;
+  const box = document.querySelector("#view-home .price-table");
+  if (!box) return null;
+  box.innerHTML = '<div class="pt-row head"><div>桶规格</div><div>单桶重量</div><div>单个回收价</div><div>100桶总价</div></div>';
+  el = document.createElement("div");
+  el.id = "price-table-body";
+  box.appendChild(el);
+  return el;
+}
+function renderPriceTable(){
+  const el = priceTableHost();
+  if (!el) return;
+  if (!SPECS.length) {
+    el.innerHTML = `<div class="pt-row"><div style="flex:4;color:var(--ink-3)">暂无价目</div></div>`;
+    return;
+  }
+  el.innerHTML = SPECS.map(sp => {
+    const p = priceOf(sp);
+    return `<div class="pt-row"><div class="spec-name">${sp}</div><div>${WEIGHTS[sp] || "—"}</div>` +
+      `<div class="price">${p.toFixed(3)} 元</div><div>${(p * 100).toFixed(2)} 元</div></div>`;
+  }).join("");
+}
+
+const KIND_MAP = { person: { label: "个人", cls: "person" }, enterprise: { label: "企业", cls: "enterprise" }, individual: { label: "个体", cls: "individual" }, institution: { label: "单位", cls: "institution" } };
 function badges(r){
-const k = KIND_MAP[r.kind]||KIND_MAP.person;
-let b = `<span class="badge ${k.cls}">${k.label}</span>`;
-if(r.masked) b += '<span class="badge mask">名称加密</span>';
-return b;
+  const k = KIND_MAP[r.kind] || KIND_MAP.person;
+  let b = `<span class="badge ${k.cls}">${k.label}</span>`;
+  if (r.masked) b += '<span class="badge mask">名称加密</span>';
+  return b;
 }
 function subLine(r){ return maskPhone(r.phone); }
-function specBadge(r){ return r.spec?`<span class="badge spec">${r.spec}</span>`:""; }
-function recordMoney(r){
-const p = PRICE_TABLE[r.spec];
-return p ? r.buckets*p.price : 0;
-}
+function specBadge(r){ return r.spec ? `<span class="badge spec">${r.spec}</span>` : ""; }
+function recordMoney(r){ return Number(r.buckets || 0) * recPrice(r); }
 function moneyText(r){ return recordMoney(r).toFixed(2); }
-function batchBuckets(b){ return Object.values(b.items).reduce((a,c)=>a+c,0); }
-function batchMoney(b){ return Object.entries(b.items).reduce((sum,[spec,n])=>sum+n*PRICE_TABLE[spec].price,0); }
-function batchSpecText(b){ return Object.entries(b.items).map(([spec,n])=>`${spec}×${n}`).join(" · "); }
+
 function renderFeeds(){
-const el = $("feed-list");
-el.innerHTML = state.feeds.map(f=>`
+  const el = $("feed-list");
+  if (!el) return;
+  if (!state.feeds.length) {
+    el.innerHTML = `<div class="feed-item"><div class="body"><div class="line1" style="color:var(--ink-3)">暂无回收动态</div></div></div>`;
+    return;
+  }
+  el.innerHTML = state.feeds.map(f => `
   <div class="feed-item">
-    <div class="avatar ${f.kind==='person'?'person':f.kind==='enterprise'?'enterprise':f.kind==='individual'?'individual':f.kind==='institution'?'institution':''}">${f.kind==='enterprise'?'企':f.kind==='individual'?'户':f.kind==='institution'?'公':f.name.slice(0,1)}</div>
+    <div class="avatar ${KIND_MAP[f.kind] ? f.kind : "person"}">${f.kind === "enterprise" ? "企" : f.kind === "individual" ? "户" : f.kind === "institution" ? "公" : String(f.name || "").slice(0, 1)}</div>
     <div class="body">
-      <div class="line1"><b>${f.name}</b>${badges(f)}${specBadge(f)} 爱心回收 <b>${f.buckets}</b> 桶</div>
-      <div class="line2">${subLine(f)} · ${f.time} · 约捐 ¥${moneyText(f)}</div>
+      <div class="line1"><b>${f.name}</b>${badges(f)}${specBadge(f)} 爱心回收 <b>${fmt(f.buckets)}</b> 桶</div>
+      <div class="line2">${subLine(f)} · ${f.time || f.date || ""} · 约捐 ¥${moneyText(f)}</div>
     </div>
   </div>`).join("");
 }
-function dateInRange(dateStr, mode, start, end){
-if(!dateStr) return true;
-if(mode==="today") return dateStr===TODAY;
-if(mode==="week") return dateStr>=shiftDate(TODAY,-6);
-if(mode==="month") return dateStr>=shiftDate(TODAY,-29);
-if(mode==="custom"){
-  if(start && dateStr<start) return false;
-  if(end && dateStr>end) return false;
-  return true;
-}
-return true;
-}
+
+/* ============ 爱心榜 ============ */
 let boardFilter = "all", boardKw = "", dateMode = "all", customStart = "", customEnd = "";
 function matchDate(r){
-if(dateMode==="today") return r.date===TODAY;
-if(dateMode==="week") return r.date>=shiftDate(TODAY,-6);
-if(dateMode==="month") return r.date>=shiftDate(TODAY,-29);
-if(dateMode==="custom"){
-  if(customStart && r.date<customStart) return false;
-  if(customEnd && r.date>customEnd) return false;
+  const TODAY = todayStr();
+  if (dateMode === "today") return r.date === TODAY;
+  if (dateMode === "week") return r.date >= shiftDate(TODAY, -6);
+  if (dateMode === "month") return r.date >= shiftDate(TODAY, -29);
+  if (dateMode === "custom") {
+    if (customStart && r.date < customStart) return false;
+    if (customEnd && r.date > customEnd) return false;
+    return true;
+  }
   return true;
 }
-return true;
-}
-const MERGE_KINDS = ["enterprise","individual","institution"];
+const MERGE_KINDS = ["enterprise", "individual", "institution"];
 function mergeRecords(records){
-const map = new Map();
-let pid = 0;
-records.forEach(r=>{
-  const mergeable = MERGE_KINDS.includes(r.kind);
-  const key = mergeable ? r.kind+"|"+r.name : "p|"+(pid++);
-  if(!map.has(key)){
-    map.set(key, { ...r, buckets:0, items:Object.fromEntries(SPECS.map(s=>[s,0])), money:0, count:0, _key:key, _rows:[] });
-  }
-  const g = map.get(key);
-  g._rows.push(r);
-  g.buckets += r.buckets;
-  if(g.items[r.spec]!=null) g.items[r.spec]+=r.buckets;
-  g.money += recordMoney(r);
-  g.count += 1;
-  if((r.date+" "+r.time) > (g.date+" "+g.time)){
-    g.kind=r.kind; g.name=r.name; g.masked=r.masked; g.phone=r.phone; g.date=r.date; g.time=r.time;
-  }
-});
-return [...map.values()];
+  const map = new Map();
+  let pid = 0;
+  records.forEach(r => {
+    const mergeable = MERGE_KINDS.includes(r.kind);
+    const key = mergeable ? r.kind + "|" + r.name : "p|" + (pid++);
+    if (!map.has(key)) {
+      map.set(key, { ...r, buckets: 0, items: {}, money: 0, count: 0, _key: key, _rows: [] });
+    }
+    const g = map.get(key);
+    g._rows.push(r);
+    g.buckets += Number(r.buckets || 0);
+    g.money += recordMoney(r);
+    g.count += 1;
+    if (((r.date || "") + (r.time || "")) > ((g.date || "") + (g.time || ""))) {
+      g.kind = r.kind; g.name = r.name; g.masked = r.masked; g.phone = r.phone; g.date = r.date; g.time = r.time;
+    }
+  });
+  return [...map.values()];
 }
 function renderBoardSummary(){
-const totalTimes = state.board.length;
-const totalPeople = mergeRecords(state.board).length;
-$("board-recycle").innerHTML = fmt(totalTimes)+"<small>次</small>";
-$("board-donate").innerHTML = fmt(totalPeople)+"<small>人</small>";
+  $("board-recycle").innerHTML = fmt(state.board.length) + "<small>次</small>";
+  $("board-donate").innerHTML = fmt(mergeRecords(state.board).length) + "<small>人</small>";
 }
+let rankRowsByKey = {};
 function renderBoard(){
-let list = [...state.board];
-if(boardFilter!=="all") list = list.filter(x=>x.kind===boardFilter);
-const kw = boardKw.trim().toLowerCase();
-if(kw) list = list.filter(x=>x.name.toLowerCase().includes(kw));
-list = list.filter(matchDate);
-list = mergeRecords(list);
-list.sort((a,b)=>b.buckets-a.buckets);
-rankRowsByKey = {};
-list.forEach(r=>{ rankRowsByKey[r._key]=r._rows; });
-const el = $("rank-list");
-if(!list.length){
-  el.innerHTML = `<div class="empty"><div class="ei">🔍</div>未查询到符合条件的爱心记录</div>`;
-  return;
-}
-el.innerHTML = list.map((r,i)=>{
-  const cls = i===0?"top1":i===1?"top2":i===2?"top3":"";
-  return `
+  let list = [...state.board];
+  if (boardFilter !== "all") list = list.filter(x => x.kind === boardFilter);
+  const kw = boardKw.trim().toLowerCase();
+  if (kw) list = list.filter(x => String(x.name || "").toLowerCase().includes(kw));
+  list = list.filter(matchDate);
+  list = mergeRecords(list);
+  list.sort((a, b) => b.buckets - a.buckets);
+  rankRowsByKey = {};
+  list.forEach(r => { rankRowsByKey[r._key] = r._rows; });
+
+  const el = $("rank-list");
+  if (!list.length) {
+    el.innerHTML = `<div class="empty"><div class="ei">🔍</div>未查询到符合条件的爱心记录</div>`;
+    return;
+  }
+  el.innerHTML = list.map((r, i) => {
+    const cls = i === 0 ? "top1" : i === 1 ? "top2" : i === 2 ? "top3" : "";
+    return `
   <div class="rank-item ${cls}" onclick="openRank('${r._key}')">
-    <div class="rank-no">${i+1}</div>
+    <div class="rank-no">${i + 1}</div>
     <div class="info">
       <div class="name">${r.name}${badges(r)}</div>
-      <div class="phone">${subLine(r)} · ${r.date} · 累计约捐 ¥${r.money.toFixed(2)}</div>
+      <div class="phone">${subLine(r)} · ${r.date || ""} · 累计约捐 ¥${r.money.toFixed(2)}</div>
     </div>
-    <div class="count"><div class="n">${r.buckets}</div><div class="u">桶</div></div>
+    <div class="count"><div class="n">${fmt(r.buckets)}</div><div class="u">桶</div></div>
   </div>`;
-}).join("");
+  }).join("");
 }
+
+function openRank(key){
+  const rows = rankRowsByKey[key];
+  if (!rows || !rows.length) return;
+  rows.sort((a, b) => ((b.date || "") + (b.time || "") > (a.date || "") + (a.time || "")) ? 1 : -1);
+  const r0 = rows[0];
+  const agg = {}; allSpecs().forEach(s => agg[s] = 0);
+  rows.forEach(x => { if (agg[x.spec] != null) agg[x.spec] += Number(x.buckets || 0); });
+  const total = rows.reduce((a, c) => a + Number(c.buckets || 0), 0);
+  const money = rows.reduce((a, c) => a + recordMoney(c), 0);
+  const specRows = Object.entries(agg).filter(([, n]) => n > 0).map(([sp, n]) =>
+    `<p>${sp} 空桶：<b>${fmt(n)}</b> 桶　·　约 ¥${(n * priceOf(sp)).toFixed(2)}</p>`).join("");
+
+  $("sheet-title").innerHTML = `${r0.name} ${badges(r0)}`;
+  $("sheet-body").innerHTML = `
+  <p>登记记录：${rows.length} 条　｜　${subLine(r0)}</p>
+  ${specRows}
+  <p>合计空桶：<b style="color:var(--red)">${fmt(total)}</b> 桶　｜　累计约捐 <b style="color:var(--red)">¥${money.toFixed(2)}</b></p>`;
+  $("mask").classList.add("show");
+}
+
+/* ============ 捐赠公示 ============ */
 function renderCases(){
-$("case-list").innerHTML = state.cases.map((c,i)=>`
+  const el = $("case-list");
+  if (!el) return;
+  if (!state.cases.length) {
+    el.innerHTML = `<div class="empty"><div class="ei">🤝</div>暂无帮扶公示</div>`;
+    return;
+  }
+  el.innerHTML = state.cases.map((c, i) => `
   <div class="case-card" onclick="openSheet(${i})">
     <div class="head">
       <div class="region">${c.region}</div>
-      <div class="status ${c.status==='done'?'done':'wait'}">${c.status==='done'?'已拨付':'待拨付'}</div>
+      <div class="status ${c.status === "done" ? "done" : "wait"}">${c.status === "done" ? "已拨付" : "待拨付"}</div>
     </div>
     <div class="desc">${c.desc}</div>
     <div class="meta">
@@ -246,61 +365,45 @@ $("case-list").innerHTML = state.cases.map((c,i)=>`
     </div>
   </div>`).join("");
 }
-function gBoard(){ return state.board; }
-function gBatches(){ return state.batches; }
-let lastTick = nowTime();
+function openSheet(i){
+  const c = state.cases[i];
+  if (!c) return;
+  $("sheet-title").textContent = c.region;
+  $("sheet-body").innerHTML = `
+  <p>编号：${c.code || c.id}</p>
+  <p>${c.desc}</p>
+  <p>帮扶金额：<b style="color:var(--red)">¥${fmt(c.money)}</b>　｜　资金来源：${c.source}</p>
+  <p>状态：${c.status === "done" ? "已由公益组织拨付到位" : "待本批次汇总后统一拨付"}</p>`;
+  $("mask").classList.add("show");
+}
+function closeSheet(){ $("mask").classList.remove("show"); }
+
 function renderGivingSummary(){
-const s = getSummary();
-$("spec-grid").innerHTML = SPECS.map(sp=>`
+  const s = getSummary();
+  $("spec-grid").innerHTML = s.specs.map(sp => `
   <div class="spec-card">
     <div class="sn">${sp}<span class="tag">累计桶数</span></div>
     <div class="sv">${fmt(s.specTot[sp])}<span class="unit">桶</span></div>
   </div>`).join("");
-$("metric-grid").innerHTML = `
+  $("metric-grid").innerHTML = `
   <div class="metric m-green"><div class="ml">累计募集善款</div><div class="mv">¥${s.redeemed.toFixed(2)}</div></div>
   <div class="metric m-orange"><div class="ml">待入账善款<span class="live">实时</span></div><div class="mv" id="unr-mv">¥${s.unredeemed.toFixed(2)}</div></div>
   <div class="metric m-red"><div class="ml">累计已帮扶支出</div><div class="mv">¥${s.donated.toFixed(2)}</div></div>
   <div class="metric m-gray"><div class="ml">待帮扶结余</div><div class="mv">¥${s.undonated.toFixed(2)}</div></div>`;
 }
-function renderCost(){
-const s = getSummary();
-const raiseRate = (state.ledger.rateRaise!=null?state.ledger.rateRaise:3)/100;
-const mgmtRate = (state.ledger.rateMgmt!=null?state.ledger.rateMgmt:10)/100;
-const raise = (s.redeemed + s.unredeemed) * raiseRate;
-const mgmt = s.redeemed * mgmtRate;
-const total = raise + mgmt;
-const execRate = s.redeemed>0 ? s.donated/s.redeemed*100 : 0;
-const costRate = s.redeemed>0 ? raise/s.redeemed*100 : 0;
-const pct = n => Math.min(n,100).toFixed(1)+"%";
-$("cost-card").innerHTML = `
-  <div class="cost-row">
-    <div class="cl"><div class="ct">募捐成本（运输/仓储/人工）</div><div class="cd">回收运输、仓储、分拣人工等必要费用，按募集与待入账总额的 ${(raiseRate*100).toFixed(1)}% 计提</div></div>
-    <div class="cv">¥${raise.toFixed(2)}<small>元</small></div>
-  </div>
-  <div class="cost-row">
-    <div class="cl"><div class="ct">管理费用</div><div class="cd">按累计募集善款的 ${(mgmtRate*100).toFixed(1)}% 计提，依章程及监管比例列支</div></div>
-    <div class="cv">¥${mgmt.toFixed(2)}<small>元</small></div>
-  </div>
-  <div class="cost-row total">
-    <div class="cl"><div class="ct">成本合计</div><div class="cd">募捐成本 + 管理费用</div></div>
-    <div class="cv">¥${total.toFixed(2)}<small>元</small></div>
-  </div>
-  <div class="cost-rate">
-    <div class="rt"><div class="rl">善款帮扶执行率（已帮扶 ÷ 累计募集）</div><div class="rv">${pct(execRate)}</div></div>
-    <div class="bar"><i style="width:${Math.min(execRate,100)}%"></i></div>
-    <div class="rd">反映已募集善款的动用进度，结余将继续用于后续帮扶。</div>
-  </div>
-  <div class="cost-rate">
-    <div class="rt"><div class="rl">募捐成本占募集比例</div><div class="rv">${pct(costRate)}</div></div>
-    <div class="bar"><i style="width:${Math.min(costRate,100)}%"></i></div>
-    <div class="rd">运输、仓储、分拣等必要费用，按监管比例据实列支。</div>
-  </div>`;
-}
+
 function renderBatches(){
-const list = gBatches();
-const totalMoney = list.reduce((s,b)=>s+batchMoney(b),0);
-const totalBk = list.reduce((s,b)=>s+batchBuckets(b),0);
-$("batch-list").innerHTML = list.map(b=>`
+  const el = $("batch-list");
+  if (!el) return;
+  const list = state.batches;
+  if (!list.length) {
+    el.innerHTML = `<div class="tl-item"><div class="c" style="color:var(--ink-3)">暂无捐赠批次</div></div>`;
+    return;
+  }
+  const totalMoney = list.reduce((s, b) => s + batchMoney(b), 0);
+  const totalBk = list.reduce((s, b) => s + batchBuckets(b), 0);
+  const s = getSummary();
+  el.innerHTML = list.map(b => `
   <div class="tl-item">
     <div class="t">${b.time}</div>
     <div class="c">回收空桶 <b>${fmt(batchBuckets(b))}</b> 桶 · 兑换善款 <b>¥${batchMoney(b).toFixed(2)}</b></div>
@@ -311,111 +414,128 @@ $("batch-list").innerHTML = list.map(b=>`
     <div class="t">合计 · ${list.length} 批次</div>
     <div class="c">回收空桶 <b>${fmt(totalBk)}</b> 桶 · 兑换善款 <b style="color:var(--red)">¥${totalMoney.toFixed(2)}</b></div>
     <div class="org">按各规格桶数 × 规格单价实际核算，即「累计募集善款」实时口径</div>
-    <div class="org">结余未入账桶数：${SPECS.map(sp=>`${sp}×${fmt(getSummary().leftSpec[sp])}`).join(" · ")}（对应「待入账善款」）</div>
+    <div class="org">结余未入账桶数：${s.specs.map(sp => `${sp}×${fmt(s.leftSpec[sp])}`).join(" · ")}（对应「待入账善款」）</div>
   </div>`;
 }
-let rankRowsByKey = {};
-function openRank(key){
-const rows = rankRowsByKey[key];
-if(!rows || !rows.length) return;
-rows.sort((a,b)=>((b.date+" "+b.time)>(a.date+" "+a.time)?1:-1));
-const r0 = rows[0];
-const agg = {}; SPECS.forEach(s=>agg[s]=0);
-rows.forEach(x=>{ if(agg[x.spec]!=null) agg[x.spec]+=x.buckets; });
-const total = Object.values(agg).reduce((a,c)=>a+c,0);
-const money = Object.entries(agg).reduce((sum,[sp,n])=>sum+n*PRICE_TABLE[sp].price,0);
-const specRows = SPECS.map(sp=>{
-  const n = agg[sp];
-  return `<p>${sp} 空桶：<b>${fmt(n)}</b> 桶　·　约 ¥${(n*PRICE_TABLE[sp].price).toFixed(2)}</p>`;
-}).join("");
-$("sheet-title").innerHTML = `${r0.name} ${badges(r0)}`;
-$("sheet-body").innerHTML = `
-  <p>登记记录：${rows.length} 条　｜　${subLine(r0)}</p>
-  ${specRows}
-  <p>合计空桶：<b style="color:var(--red)">${fmt(total)}</b> 桶　｜　累计约捐 <b style="color:var(--red)">¥${money.toFixed(2)}</b></p>`;
-$("mask").classList.add("show");
+
+/* ============ 项目说明页 ============ */
+function renderCost(){
+  const s = getSummary();
+  const raiseRate = (state.ledger.rateRaise != null ? state.ledger.rateRaise : 3) / 100;
+  const mgmtRate = (state.ledger.rateMgmt != null ? state.ledger.rateMgmt : 10) / 100;
+  const raise = (s.redeemed + s.unredeemed) * raiseRate;
+  const mgmt = s.redeemed * mgmtRate;
+  const total = raise + mgmt;
+  const execRate = s.redeemed > 0 ? s.donated / s.redeemed * 100 : 0;
+  const costRate = s.redeemed > 0 ? raise / s.redeemed * 100 : 0;
+  const pct = n => Math.min(n, 100).toFixed(1) + "%";
+  $("cost-card").innerHTML = `
+  <div class="cost-row">
+    <div class="cl"><div class="ct">募捐成本（运输/仓储/人工）</div><div class="cd">回收运输、仓储、分拣人工等必要费用，按募集与待入账总额的 ${(raiseRate * 100).toFixed(1)}% 计提</div></div>
+    <div class="cv">¥${raise.toFixed(2)}<small>元</small></div>
+  </div>
+  <div class="cost-row">
+    <div class="cl"><div class="ct">管理费用</div><div class="cd">按累计募集善款的 ${(mgmtRate * 100).toFixed(1)}% 计提，依章程及监管比例列支</div></div>
+    <div class="cv">¥${mgmt.toFixed(2)}<small>元</small></div>
+  </div>
+  <div class="cost-row total">
+    <div class="cl"><div class="ct">成本合计</div><div class="cd">募捐成本 + 管理费用</div></div>
+    <div class="cv">¥${total.toFixed(2)}<small>元</small></div>
+  </div>
+  <div class="cost-rate">
+    <div class="rt"><div class="rl">善款帮扶执行率（已帮扶 ÷ 累计募集）</div><div class="rv">${pct(execRate)}</div></div>
+    <div class="bar"><i style="width:${Math.min(execRate, 100)}%"></i></div>
+    <div class="rd">反映已募集善款的动用进度，结余将继续用于后续帮扶。</div>
+  </div>
+  <div class="cost-rate">
+    <div class="rt"><div class="rl">募捐成本占募集比例</div><div class="rv">${pct(costRate)}</div></div>
+    <div class="bar"><i style="width:${Math.min(costRate, 100)}%"></i></div>
+    <div class="rd">运输、仓储、分拣等必要费用，按监管比例据实列支。</div>
+  </div>`;
+
+  let priceEl = $("about-prices");
+  if (!priceEl) {
+    const li = [...document.querySelectorAll("#view-about ul li")]
+      .find(x => String(x.textContent).includes("回收单价按桶规格执行"));
+    if (li) { li.id = "about-prices"; priceEl = li; }
+  }
+  if (priceEl && SPECS.length) {
+    priceEl.textContent = "回收单价按空桶规格执行：" +
+      SPECS.map(sp => `${sp} ${priceOf(sp).toFixed(3)} 元/桶`).join("、") +
+      "，实时价目以首页「空桶回收价目」为准。";
+  }
 }
-function openSheet(i){
-const c = state.cases[i];
-$("sheet-title").textContent = c.region;
-$("sheet-body").innerHTML = `
-  <p>编号：${c.id}</p>
-  <p>${c.desc}</p>
-  <p>帮扶金额：<b style="color:var(--red)">¥${fmt(c.money)}</b>　｜　资金来源：${c.source}</p>
-  <p>状态：${c.status==='done'?'已由公益组织拨付到位':'待本批次汇总后统一拨付'}</p>`;
-$("mask").classList.add("show");
+
+/* ============ 统一的渲染入口 ============ */
+function renderAllPage(){
+  renderStats(); renderPriceTable(); renderFeeds();
+  renderBoard(); renderBoardSummary();
+  renderCases(); renderBatches(); renderGivingSummary(); renderCost();
 }
-function closeSheet(){ $("mask").classList.remove("show"); }
-$("mask").addEventListener("click",e=>{ if(e.target===$("mask")) closeSheet(); });
-document.querySelectorAll(".tab").forEach(t=>{
-t.addEventListener("click",()=>{
-  document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));
-  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
-  t.classList.add("on");
-  $("view-"+t.dataset.view).classList.add("active");
-});
-});
-document.querySelectorAll(".board-filter .chip").forEach(ch=>{
-ch.addEventListener("click",()=>{
-  document.querySelectorAll(".board-filter .chip").forEach(x=>x.classList.remove("on"));
-  ch.classList.add("on"); boardFilter = ch.dataset.filter; renderBoard();
-});
-});
-$("kw-input").addEventListener("input", e=>{ boardKw = e.target.value; renderBoard(); });
-document.querySelectorAll("#date-filter .chip").forEach(ch=>{
-ch.addEventListener("click",()=>{
-  document.querySelectorAll("#date-filter .chip").forEach(x=>x.classList.remove("on"));
-  ch.classList.add("on"); dateMode = ch.dataset.date;
-  $("custom-date").classList.toggle("show", dateMode==="custom");
-  renderBoard();
-});
-});
-$("date-start").addEventListener("change", e=>{ customStart = e.target.value; renderBoard(); });
-$("date-end").addEventListener("change", e=>{ customEnd = e.target.value; renderBoard(); });
-$("date-start").max = TODAY; $("date-end").max = TODAY;
-document.querySelectorAll(".faq-q").forEach(q=>{
-q.addEventListener("click",()=>q.parentElement.classList.toggle("open"));
-});
-function makeRecord(){
-const time = nowTime();
-const date = TODAY;
-const buckets = 1+Math.floor(Math.random()*4);
-const spec = SPECS[Math.floor(Math.random()*SPECS.length)];
-const r = Math.random();
-if(r<0.5){
-  const name = surnames[Math.floor(Math.random()*surnames.length)]+sexes[Math.floor(Math.random()*2)];
-  return {kind:"person", name, masked:false, phone:randPhone(), spec, date, buckets, time};
+function showSyncHint(msg){
+  const badge = document.querySelector(".topbar .live");
+  if (badge) badge.innerHTML = msg;
 }
-const masked = Math.random()<0.5;
-let kind, pool;
-if(r<0.72){ kind="enterprise"; pool = masked?entMasked:entPlain; }
-else if(r<0.86){ kind="institution"; pool = masked?instMasked:instPlain; }
-else { kind="individual"; pool = masked?indMasked:indPlain; }
-const name = pool[Math.floor(Math.random()*pool.length)];
-return {kind, name, masked, phone:randPhone(), spec, date, buckets, time};
+
+async function pull(first){
+  if (!API_ON) { renderAllPage(); return; }
+  try {
+    await loadLive();
+    LAST_ERR = "";
+    renderAllPage();
+    showSyncHint('<span class="dot"></span>' + (first ? "实时同步中" : "实时同步中"));
+  } catch (e) {
+    LAST_ERR = e && e.message || String(e);
+    console.warn("[AXH] 数据同步失败", e);
+    if (first) renderAllPage();
+    showSyncHint('<span class="dot" style="background:#ffd166"></span>同步失败，稍后重试');
+  }
 }
-function pushNewRecord(){
-const rec = makeRecord();
-let exist = state.board.find(b=>b.phone===rec.phone);
-if(exist){ exist.buckets+=rec.buckets; exist.time=rec.time; exist.date=rec.date; }
-else state.board.push(rec);
-state.feeds.unshift(rec);
-if(state.feeds.length>12) state.feeds.pop();
-lastTick = nowTime();
-renderStats(); renderFeeds(); renderBoard(); renderBoardSummary(); renderBatches(); renderGivingSummary(); renderCost();
-const um=$("unr-mv"); if(um){ um.classList.remove("pop"); void um.offsetWidth; um.classList.add("pop"); }
-const sb=$("stat-buckets"); sb.classList.remove("pop"); void sb.offsetWidth; sb.classList.add("pop");
-}
-(function initFeeds(){
-const multiSpec = [
-  {kind:"person", name:"李女士", masked:false, phone:"13811239988", spec:"6.8L", date:TODAY, buckets:52, time:"11-27 10:35"},
-  {kind:"person", name:"李女士", masked:false, phone:"13811239988", spec:"15L", date:TODAY, buckets:38, time:"11-27 10:22"},
-  {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:TODAY, buckets:41, time:"11-27 10:08"},
-  {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:TODAY, buckets:27, time:"11-27 09:54"},
-  {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:TODAY, buckets:33, time:"11-27 09:41"},
-];
-state.feeds = state.feeds.concat(multiSpec);
-for(let i=0;i<6;i++) state.feeds.push(makeRecord());
+
+/* ============ 交互绑定 ============ */
+(function bindUI(){
+  if ($("mask")) $("mask").addEventListener("click", e => { if (e.target === $("mask")) closeSheet(); });
+
+  document.querySelectorAll(".tab").forEach(t => {
+    t.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(x => x.classList.remove("on"));
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      t.classList.add("on");
+      const v = $("view-" + t.dataset.view);
+      if (v) v.classList.add("active");
+    });
+  });
+
+  document.querySelectorAll(".board-filter .chip").forEach(ch => {
+    ch.addEventListener("click", () => {
+      document.querySelectorAll(".board-filter .chip").forEach(x => x.classList.remove("on"));
+      ch.classList.add("on"); boardFilter = ch.dataset.filter; renderBoard();
+    });
+  });
+
+  if ($("kw-input")) $("kw-input").addEventListener("input", e => { boardKw = e.target.value; renderBoard(); });
+
+  document.querySelectorAll("#date-filter .chip").forEach(ch => {
+    ch.addEventListener("click", () => {
+      document.querySelectorAll("#date-filter .chip").forEach(x => x.classList.remove("on"));
+      ch.classList.add("on"); dateMode = ch.dataset.date;
+      $("custom-date").classList.toggle("show", dateMode === "custom");
+      renderBoard();
+    });
+  });
+
+  const st = $("date-start"), en = $("date-end");
+  if (st) { st.max = todayStr(); st.addEventListener("change", e => { customStart = e.target.value; renderBoard(); }); }
+  if (en) { en.max = todayStr(); en.addEventListener("change", e => { customEnd = e.target.value; renderBoard(); }); }
+
+  document.querySelectorAll(".faq-q").forEach(q => {
+    q.addEventListener("click", () => q.parentElement.classList.toggle("open"));
+  });
 })();
-renderStats(); renderFeeds(); renderBoard(); renderBoardSummary(); renderCases(); renderBatches(); renderGivingSummary(); renderCost();
-setInterval(pushNewRecord, 9000);
+
+/* ============ 启动 ============ */
+pull(true);
+if (API_ON) {
+  setInterval(() => pull(false), 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(false); });
+}

@@ -21,7 +21,7 @@ body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-s
 .btn-line{background:#fff;color:var(--red);border:1px solid var(--red)}
 .btn-sm{padding:5px 10px;font-size:12px;border-radius:8px}
 .tabs{display:flex;gap:6px;background:var(--card);border-radius:14px;padding:6px;box-shadow:var(--shadow);margin:-18px 0 18px;position:relative;z-index:2;flex-wrap:wrap}
-.tabs button{flex:1;min-width:110px;border:0;background:transparent;padding:11px 8px;border-radius:10px;font-size:14px;font-weight:700;color:var(--ink-2);cursor:pointer;font-family:inherit}
+.tabs button{flex:1;min-width:100px;border:0;background:transparent;padding:11px 8px;border-radius:10px;font-size:14px;font-weight:700;color:var(--ink-2);cursor:pointer;font-family:inherit}
 .tabs button.on{background:var(--red);color:#fff}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
 .kpi{background:var(--card);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
@@ -45,10 +45,12 @@ td .row-acts{display:flex;gap:6px;justify-content:flex-end}
 .st{font-size:11px;font-weight:700;border-radius:6px;padding:2px 8px}
 .st.done{background:#eaf7f0;color:var(--green)}
 .st.wait{background:#fff3e2;color:var(--orange)}
+.st.off{background:#f3f0ec;color:var(--ink-3)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
 input,select,textarea{font-family:inherit;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
 .filters input[type=text]{flex:1;min-width:140px}
+input[disabled]{background:#f7f4f1;color:var(--ink-3)}
 .mask{position:fixed;inset:0;background:rgba(40,25,15,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}
 .mask.show{display:flex}
 .sheet{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:20px;max-height:86vh;overflow:auto}
@@ -73,6 +75,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
 .log-item:last-child{border-bottom:none}
 .log-item .lt{color:var(--ink-3);font-size:11px;margin-top:3px}
 .mode-tag{font-size:11px;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.2);margin-left:8px;vertical-align:2px}
+.price-form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.price-form input{flex:1;min-width:150px}
 </style>
 </head>
 <body>
@@ -90,11 +94,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
   <div class="wrap">
     <div>
       <h1>🧾 爱心回收 · 后台管理<span class="mode-tag" id="mode-tag">演示模式</span></h1>
-      <div class="sub">回收台账 / 帮扶对象 / 捐赠批次 / 成本指标</div>
+      <div class="sub">回收台账 / 空桶价目 / 帮扶对象 / 捐赠批次 / 成本指标</div>
     </div>
     <div class="acts">
       <button class="btn btn-ghost" onclick="exportJSON()">导出 JSON</button>
-      <button class="btn btn-ghost" onclick="resetData()">重置演示数据</button>
       <button class="btn btn-ghost" onclick="logout()">退出</button>
     </div>
   </div>
@@ -103,11 +106,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
   <div class="tabs" id="tabs">
     <button data-tab="dash" class="on">📊 数据看板</button>
     <button data-tab="board">🪣 回收台账</button>
+    <button data-tab="price">💰 空桶价目维护</button>
     <button data-tab="cases">🤝 帮扶对象</button>
     <button data-tab="batches">📦 捐赠批次</button>
-    <button data-tab="cost">💰 成本指标</button>
+    <button data-tab="cost">📈 成本指标</button>
     <button data-tab="logs">📜 操作日志</button>
   </div>
+
   <section id="tab-dash">
     <div class="kpis" id="kpis"></div>
     <div class="card">
@@ -115,6 +120,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
       <table id="spec-table"></table>
     </div>
   </section>
+
   <section id="tab-board" style="display:none">
     <div class="card">
       <h3>回收登记台账 <button class="btn btn-primary btn-sm" onclick="openRecord()">＋ 新增登记</button></h3>
@@ -131,18 +137,42 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
       <table id="board-table"></table>
     </div>
   </section>
+
+  <!-- ===== 空桶价目维护 ===== -->
+  <section id="tab-price" style="display:none">
+    <div class="card">
+      <h3>新增空桶规格</h3>
+      <div class="price-form">
+        <input type="text" id="new-spec-name" placeholder="规格名称，例：6.8L / 吨桶">
+        <input type="number" step="0.001" id="new-spec-price" placeholder="回收单价，例：0.108">
+        <input type="text" id="new-spec-remark" placeholder="备注（可选）">
+        <button class="btn btn-primary" onclick="addPrice()">添加规格</button>
+      </div>
+      <p class="note" style="margin-top:10px">新增后自动启用；停用的规格不再出现在「新增登记」下拉框，历史台账不受影响。</p>
+    </div>
+    <div class="card">
+      <h3>当前价目表 <button class="btn btn-line btn-sm" onclick="reloadPrices().then(renderAll)">重新读取</button></h3>
+      <table id="price-table"></table>
+      <p class="note" style="margin-top:10px">
+        方案A·快照模式：修改单价只对之后新登记的单据生效；已保存的台账记录仍按当时快照价计算，历史金额不会变动。
+      </p>
+    </div>
+  </section>
+
   <section id="tab-cases" style="display:none">
     <div class="card">
       <h3>帮扶对象公示 <button class="btn btn-primary btn-sm" onclick="openCase()">＋ 新增帮扶对象</button></h3>
       <div id="case-list"></div>
     </div>
   </section>
+
   <section id="tab-batches" style="display:none">
     <div class="card">
       <h3>捐赠批次明细 <button class="btn btn-primary btn-sm" onclick="openBatch()">＋ 新增批次</button></h3>
       <div id="batch-list"></div>
     </div>
   </section>
+
   <section id="tab-cost" style="display:none">
     <div class="card">
       <h3>计提比例配置</h3>
@@ -156,6 +186,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
     </div>
     <div class="card" id="cost-preview"></div>
   </section>
+
   <section id="tab-logs" style="display:none">
     <div class="card">
       <h3>操作日志 <button class="btn btn-line btn-sm" onclick="clearLogs()">清空日志</button></h3>
@@ -163,6 +194,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
     </div>
   </section>
 </div>
+
 <div class="mask" id="mask">
   <div class="sheet">
     <h3 id="sheet-title">编辑</h3>
@@ -173,20 +205,50 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--red)}
     </div>
   </div>
 </div>
+
 <script src="./supabase/config.js"></script>
 <script src="./supabase/client.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n||0).toLocaleString("zh-CN");
-const PRICE_TABLE = {"6.8L":{weight:0.12,price:0.108},"15L":{weight:0.22,price:0.198},"16.8L":{weight:0.24,price:0.216}};
-const SPECS = Object.keys(PRICE_TABLE);
 const KIND_MAP = {person:{label:"个人",cls:"person"},enterprise:{label:"企业",cls:"enterprise"},individual:{label:"个体",cls:"individual"},institution:{label:"单位",cls:"institution"}};
 const MERGE_KINDS = ["enterprise","individual","institution"];
 const STORE_KEY = "axh_admin_state_v1";
 const AUTH_KEY = "axh_admin_auth";
 const PWD_KEY = "axh_admin_pwd_hash";
 const DEFAULT_PWD = "8888";
+
+const CFG = window.AXH_SB_CONFIG || {};
 const API_ON = !!(window.AXH_SB && AXH_SB.isConfigured());
+const REST_BASE = String(CFG.url||"").replace(/\/+$/,"") + "/rest/v1";
+
+/* ===== 轻量 REST（用于价目表与台账，带快照字段） ===== */
+function sbToken(){
+  try{ const s = JSON.parse(localStorage.getItem("axh_sb_session")||"null"); if(s && s.access_token) return s.access_token; }catch(e){}
+  return CFG.anonKey || "";
+}
+async function sb(path, opts){
+  opts = opts || {};
+  const res = await fetch(REST_BASE + path, {
+    method: opts.method || "GET",
+    headers: {
+      apikey: CFG.anonKey || "",
+      Authorization: "Bearer " + sbToken(),
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    },
+    body: opts.body == null ? undefined : JSON.stringify(opts.body)
+  });
+  const text = await res.text();
+  let data = null;
+  try{ data = text ? JSON.parse(text) : null; }catch(e){ data = text; }
+  if(!res.ok){
+    const msg = (data && (data.message || data.hint || data.details)) || ("HTTP " + res.status);
+    throw new Error(msg);
+  }
+  return data;
+}
+
 function hashPwd(s){ let h=5381; for(let i=0;i<s.length;i++){ h=((h<<5)+h+s.charCodeAt(i))>>>0; } return h.toString(36); }
 function getPwdHash(){ return localStorage.getItem(PWD_KEY) || hashPwd(DEFAULT_PWD); }
 
@@ -196,28 +258,28 @@ return {
   ledger:{ bucketsBySpec:{"6.8L":1700,"15L":1100,"16.8L":1150}, rateRaise:3, rateMgmt:10 },
   logs:[],
   board:[
-    {kind:"enterprise", name:"福聚成餐饮有限公司", masked:false, phone:"13811230001", spec:"16.8L", date:"2026-11-27", buckets:156, time:"11-27 09:30"},
-    {kind:"institution", name:"区图书馆", masked:false, phone:"13811230010", spec:"15L", date:"2026-11-27", buckets:88, time:"11-27 09:05"},
-    {kind:"person", name:"张先生", phone:"13811234567", spec:"15L", date:"2026-11-27", buckets:128, time:"11-27 09:12"},
-    {kind:"enterprise", name:"京***茶社", masked:true, phone:"13922340002", spec:"15L", date:"2026-11-27", buckets:118, time:"11-27 08:40"},
-    {kind:"individual", name:"老王粮油店", masked:false, phone:"13611230006", spec:"6.8L", date:"2026-11-27", buckets:97, time:"11-27 08:05"},
-    {kind:"person", name:"李女士", phone:"13922345678", spec:"15L", date:"2026-11-27", buckets:106, time:"11-27 08:15"},
-    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13733450003", spec:"16.8L", date:"2026-11-26", buckets:92, time:"11-26 17:22"},
-    {kind:"individual", name:"**便利店", masked:true, phone:"13544560007", spec:"6.8L", date:"2026-11-26", buckets:85, time:"11-26 16:40"},
-    {kind:"person", name:"王女士", phone:"13733456789", spec:"15L", date:"2026-11-26", buckets:88, time:"11-26 16:40"},
-    {kind:"person", name:"刘先生", phone:"15044567890", spec:"6.8L", date:"2026-11-26", buckets:78, time:"11-26 15:05"},
-    {kind:"enterprise", name:"鼎盛棋牌室", masked:false, phone:"15155670004", spec:"15L", date:"2026-11-26", buckets:71, time:"11-26 13:28"},
-    {kind:"individual", name:"姐妹小吃铺", masked:false, phone:"15866780008", spec:"6.8L", date:"2026-11-26", buckets:63, time:"11-26 12:16"},
-    {kind:"person", name:"陈女士", phone:"15155678901", spec:"15L", date:"2026-11-26", buckets:66, time:"11-26 11:38"},
-    {kind:"enterprise", name:"**棋牌室", masked:true, phone:"15266780005", spec:"15L", date:"2026-11-25", buckets:54, time:"11-25 16:47"},
-    {kind:"individual", name:"李***小吃铺", masked:true, phone:"15977890009", spec:"6.8L", date:"2026-11-25", buckets:45, time:"11-25 15:30"},
-    {kind:"person", name:"赵女士", phone:"15877890123", spec:"6.8L", date:"2026-11-25", buckets:47, time:"11-25 14:20"},
-    {kind:"person", name:"黄先生", phone:"15988901234", spec:"6.8L", date:"2026-11-25", buckets:39, time:"11-25 10:11"},
-    {kind:"person", name:"李女士", phone:"13811239988", spec:"6.8L", date:"2026-11-27", buckets:52, time:"11-27 10:35"},
-    {kind:"person", name:"李女士", phone:"13811239988", spec:"15L", date:"2026-11-27", buckets:38, time:"11-27 10:22"},
-    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:"2026-11-27", buckets:41, time:"11-27 10:08"},
-    {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:"2026-11-27", buckets:27, time:"11-27 09:54"},
-    {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:"2026-11-27", buckets:33, time:"11-27 09:41"}
+    {kind:"enterprise", name:"福聚成餐饮有限公司", masked:false, phone:"13811230001", spec:"16.8L", date:"2026-11-27", buckets:156, time:"11-27 09:30", snap_price:0.22},
+    {kind:"institution", name:"区图书馆", masked:false, phone:"13811230010", spec:"15L", date:"2026-11-27", buckets:88, time:"11-27 09:05", snap_price:0.20},
+    {kind:"person", name:"张先生", phone:"13811234567", spec:"15L", date:"2026-11-27", buckets:128, time:"11-27 09:12", snap_price:0.20},
+    {kind:"enterprise", name:"京***茶社", masked:true, phone:"13922340002", spec:"15L", date:"2026-11-27", buckets:118, time:"11-27 08:40", snap_price:0.20},
+    {kind:"individual", name:"老王粮油店", masked:false, phone:"13611230006", spec:"6.8L", date:"2026-11-27", buckets:97, time:"11-27 08:05", snap_price:0.11},
+    {kind:"person", name:"李女士", phone:"13922345678", spec:"15L", date:"2026-11-27", buckets:106, time:"11-27 08:15", snap_price:0.20},
+    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13733450003", spec:"16.8L", date:"2026-11-26", buckets:92, time:"11-26 17:22", snap_price:0.22},
+    {kind:"individual", name:"**便利店", masked:true, phone:"13544560007", spec:"6.8L", date:"2026-11-26", buckets:85, time:"11-26 16:40", snap_price:0.11},
+    {kind:"person", name:"王女士", phone:"13733456789", spec:"15L", date:"2026-11-26", buckets:88, time:"11-26 16:40", snap_price:0.20},
+    {kind:"person", name:"刘先生", phone:"15044567890", spec:"6.8L", date:"2026-11-26", buckets:78, time:"11-26 15:05", snap_price:0.11},
+    {kind:"enterprise", name:"鼎盛棋牌室", masked:false, phone:"15155670004", spec:"15L", date:"2026-11-26", buckets:71, time:"11-26 13:28", snap_price:0.20},
+    {kind:"individual", name:"姐妹小吃铺", masked:false, phone:"15866780008", spec:"6.8L", date:"2026-11-26", buckets:63, time:"11-26 12:16", snap_price:0.11},
+    {kind:"person", name:"陈女士", phone:"15155678901", spec:"15L", date:"2026-11-26", buckets:66, time:"11-26 11:38", snap_price:0.20},
+    {kind:"enterprise", name:"**棋牌室", masked:true, phone:"15266780005", spec:"15L", date:"2026-11-25", buckets:54, time:"11-25 16:47", snap_price:0.20},
+    {kind:"individual", name:"李***小吃铺", masked:true, phone:"15977890009", spec:"6.8L", date:"2026-11-25", buckets:45, time:"11-25 15:30", snap_price:0.11},
+    {kind:"person", name:"赵女士", phone:"15877890123", spec:"6.8L", date:"2026-11-25", buckets:47, time:"11-25 14:20", snap_price:0.11},
+    {kind:"person", name:"黄先生", phone:"15988901234", spec:"6.8L", date:"2026-11-25", buckets:39, time:"11-25 10:11", snap_price:0.11},
+    {kind:"person", name:"李女士", phone:"13811239988", spec:"6.8L", date:"2026-11-27", buckets:52, time:"11-27 10:35", snap_price:0.11},
+    {kind:"person", name:"李女士", phone:"13811239988", spec:"15L", date:"2026-11-27", buckets:38, time:"11-27 10:22", snap_price:0.20},
+    {kind:"enterprise", name:"**商贸有限公司", masked:true, phone:"13811239977", spec:"16.8L", date:"2026-11-27", buckets:41, time:"11-27 10:08", snap_price:0.22},
+    {kind:"individual", name:"老王粮油店", masked:false, phone:"13811239966", spec:"15L", date:"2026-11-27", buckets:27, time:"11-27 09:54", snap_price:0.20},
+    {kind:"institution", name:"密云区实验中学", masked:false, phone:"13811239955", spec:"6.8L", date:"2026-11-27", buckets:33, time:"11-27 09:41", snap_price:0.11}
   ],
   cases:[
     {id:"A-2026-003", code:"A-2026-003", region:"北京密云 · 某高龄家庭", status:"wait", desc:"两位老人年事已高，无稳定收入，待本批次善款汇总后统一发放生活补助。", money:600, source:"第三批次爱心善款", date:"待公示"},
@@ -233,6 +295,53 @@ return {
 };
 }
 
+/* ============ 价目表（空桶价目维护） ============ */
+let priceRows = [];          // 全部规格（含停用）
+let PRICE_TABLE = {};        // 规格 -> {price, active}
+let SPECS = [];              // 启用中的规格名
+const DEFAULT_PRICES = [
+  {name:"6.8L", price:0.108}, {name:"15L", price:0.198}, {name:"16.8L", price:0.216}
+];
+
+/* 兼容两套字段：spec_name/unit_price/is_active 与 name/price/status */
+function normPriceRow(r){
+  const name = String((r.name || r.spec_name || "")).trim();
+  let price = r.price;
+  if(price == null || Number(price) <= 0) price = r.unit_price;
+  const active = (r.status !== false) && (r.is_active !== false);
+  return { id:r.id, name:name, price:Number(price||0), active:active, remark:r.remark||"" };
+}
+async function reloadPrices(){
+  if(API_ON){
+    const rows = await sb("/bucket_price?select=*&order=created_at.asc");
+    priceRows = (rows||[]).map(normPriceRow).filter(x=>x.name);
+  }else{
+    priceRows = DEFAULT_PRICES.map((p,i)=>({id:"local-"+i, name:p.name, price:p.price, active:true, remark:""}));
+  }
+  rebuildSpecs();
+}
+function rebuildSpecs(){
+  PRICE_TABLE = {};
+  priceRows.forEach(p=>{ PRICE_TABLE[p.name] = { price:p.price, active:p.active }; });
+  SPECS = priceRows.filter(p=>p.active).map(p=>p.name);
+}
+function specPrice(sp){
+  const t = PRICE_TABLE[sp];
+  return (t && Number(t.price) > 0) ? Number(t.price) : 0;
+}
+/* 台账单据的实际单价：优先用录入时快照，缺失才回落到当前价目 */
+function recPrice(r){
+  const v = Number(r.snap_price);
+  if(r.snap_price != null && !isNaN(v) && v > 0) return v;
+  return specPrice(r.spec);
+}
+function allSpecs(){
+  const set = new Set(SPECS);
+  state.board.forEach(r=>{ if(r.spec) set.add(r.spec); });
+  state.batches.forEach(b=>Object.keys(b.items||{}).forEach(k=>{ if(k) set.add(k); }));
+  return [...set];
+}
+
 /* ============ 数据层 ============ */
 let state;
 function readState(){ try{ const raw=localStorage.getItem(STORE_KEY); return raw?JSON.parse(raw):null; }catch(e){ return null; } }
@@ -241,8 +350,25 @@ function load(){ const stored=readState(); state=stored||seedState(); if(!state.
 function save(){ writeState(); }
 async function reload(){ if(API_ON){ await loadFromApi(); } renderAll(); }
 async function loadFromApi(){
-  const st = await AXH_SB.getState();
-  state = { ledger: st.ledger, logs: [], board: st.board, cases: st.cases, batches: st.batches };
+  const [rec, bat, cas, conf] = await Promise.all([
+    sb("/recycle_record?select=*&order=record_date.desc,created_at.desc"),
+    sb("/donate_batch?select=*&order=batch_date.desc"),
+    sb("/help_target?select=*&order=code.desc"),
+    sb("/sys_config?select=key,value")
+  ]);
+  const c = {};
+  (conf||[]).forEach(row=>{ c[row.key] = row.value; });
+  const ledgerCfg = c.buckets_by_spec || {"6.8L":0,"15L":0,"16.8L":0};
+  state = {
+    ledger:{ bucketsBySpec: ledgerCfg, rateRaise: c.rate_raise==null?3:Number(c.rate_raise), rateMgmt: c.rate_mgmt==null?10:Number(c.rate_mgmt) },
+    logs:[],
+    board:(rec||[]).map(x=>({ id:x.id, kind:x.kind, name:x.name, masked:x.masked, phone:x.phone, spec:x.spec,
+      buckets:Number(x.buckets||0), date:x.record_date, time:x.record_time,
+      snap_price:x.snap_price, spec_name:x.spec_name })),
+    cases:(cas||[]).map(x=>({ id:x.id, code:x.code, region:x.region, status:x.status, desc:x.description,
+      money:Number(x.amount||0), source:x.source, date:x.public_date })),
+    batches:(bat||[]).map(x=>({ id:x.id, time:x.batch_date, items:x.items||{}, org:x.org, note:x.note }))
+  };
   try{
     const lg = await AXH_SB.getLogs(200);
     state.logs = (lg||[]).map(x=>({ time:String(x.created_at||"").replace("T"," ").slice(0,19), action:x.action, detail:x.detail }));
@@ -274,6 +400,7 @@ async function doLogin(){
   if(!pwd){ $("login-err").textContent="请输入密码"; return; }
   try{
     await AXH_SB.signIn(email, pwd);
+    await reloadPrices();
     await loadFromApi();
     $("login-mask").style.display="none";
     syncRateInputs(); renderAll();
@@ -287,25 +414,29 @@ function logout(){
 function gateAuth(){ if(sessionStorage.getItem(AUTH_KEY)==="1"){ $("login-mask").style.display="none"; } }
 
 /* ============ 汇总口径 ============ */
-function batchMoney(b){ return Object.entries(b.items).reduce((sum,[sp,n])=>sum+(n||0)*PRICE_TABLE[sp].price,0); }
-function batchBuckets(b){ return Object.values(b.items).reduce((a,c)=>a+(c||0),0); }
+function batchMoney(b){ return Object.entries(b.items||{}).reduce((sum,[sp,n])=>sum+Number(n||0)*specPrice(sp),0); }
+function batchBuckets(b){ return Object.values(b.items||{}).reduce((a,c)=>a+Number(c||0),0); }
 function summary(){
-  const specTot={}; SPECS.forEach(s=>specTot[s]=0);
-  state.board.forEach(r=>{ if(specTot[r.spec]!=null) specTot[r.spec]+=r.buckets; });
+  const specs = allSpecs();
+  const specTot={}, batchSpecTot={};
+  specs.forEach(s=>{ specTot[s]=0; batchSpecTot[s]=0; });
+  state.board.forEach(r=>{ if(specTot[r.spec]!=null) specTot[r.spec]+=Number(r.buckets||0); });
+  state.batches.forEach(b=>Object.entries(b.items||{}).forEach(([sp,n])=>{ if(batchSpecTot[sp]!=null) batchSpecTot[sp]+=Number(n||0); }));
   const redeemed = state.batches.reduce((sum,b)=>sum+batchMoney(b),0);
-  const batchSpecTot={}; SPECS.forEach(s=>batchSpecTot[s]=0);
-  state.batches.forEach(b=>Object.entries(b.items).forEach(([sp,n])=>{ if(batchSpecTot[sp]!=null) batchSpecTot[sp]+=n; }));
-  const recvSpec={}; SPECS.forEach(s=>recvSpec[s]=(state.ledger.bucketsBySpec[s]||0)+specTot[s]);
-  const leftSpec={}; SPECS.forEach(s=>leftSpec[s]=Math.max(recvSpec[s]-batchSpecTot[s],0));
-  const unredeemed = SPECS.reduce((sum,sp)=>sum+leftSpec[sp]*PRICE_TABLE[sp].price,0);
+  const ledger = state.ledger.bucketsBySpec || {};
+  const recvSpec={}, leftSpec={};
+  specs.forEach(sp=>{
+    recvSpec[sp] = Number(ledger[sp]||0) + specTot[sp];
+    leftSpec[sp] = Math.max(recvSpec[sp] - batchSpecTot[sp], 0);
+  });
+  const leftBuckets = Object.values(leftSpec).reduce((a,c)=>a+c,0);
+  const unredeemed = specs.reduce((sum,sp)=>sum+leftSpec[sp]*specPrice(sp),0);
   const donated = state.cases.filter(c=>c.status==="done").reduce((sum,c)=>sum+Number(c.money||0),0);
   const undonated = Math.max(redeemed-donated,0);
   const keys=new Set();
   state.board.forEach(r=>{ keys.add(MERGE_KINDS.includes(r.kind)?r.kind+"|"+r.name:"p|"+(r.phone||r.id)); });
-  return {specTot, redeemed, unredeemed, donated, undonated, batchSpecTot, recvSpec, leftSpec,
-    totalBuckets:Object.values(specTot).reduce((a,c)=>a+c,0),
-    leftBuckets:Object.values(leftSpec).reduce((a,c)=>a+c,0),
-    totalTimes:state.board.length, totalPeople:keys.size};
+  return {specTot, redeemed, unredeemed, donated, undonated, batchSpecTot, recvSpec, leftSpec, specs,
+    leftBuckets, totalTimes:state.board.length, totalPeople:keys.size};
 }
 
 /* ============ 渲染 ============ */
@@ -318,16 +449,17 @@ function renderDash(){
     <div class="kpi"><div class="l">待帮扶结余</div><div class="v">¥${s.undonated.toFixed(2)}</div></div>
     <div class="kpi b"><div class="l">累计参与人次</div><div class="v">${fmt(s.totalTimes)}<small>次</small></div></div>
     <div class="kpi b"><div class="l">累计参与人数</div><div class="v">${fmt(s.totalPeople)}<small>人</small></div></div>
-    <div class="kpi"><div class="l">累计回收空桶</div><div class="v">${fmt(SPECS.reduce((a,sp)=>a+s.recvSpec[sp],0))}<small>桶</small></div></div>
+    <div class="kpi"><div class="l">累计回收空桶</div><div class="v">${fmt(s.specs.reduce((a,sp)=>a+s.recvSpec[sp],0))}<small>桶</small></div></div>
     <div class="kpi o"><div class="l">结余未入账桶数</div><div class="v">${fmt(s.leftBuckets)}<small>桶</small></div></div>`;
   $("spec-table").innerHTML=`
-    <tr><th>规格</th><th>单价</th><th>榜单回收</th><th>已入批次</th><th>累计回收</th><th>结余桶数</th><th>结余折算善款</th></tr>
-    ${SPECS.map(sp=>`
+    <tr><th>规格</th><th>当前单价</th><th>榜单回收</th><th>已入批次</th><th>累计回收</th><th>结余桶数</th><th>结余折算善款</th></tr>
+    ${s.specs.map(sp=>`
       <tr>
-        <td><b>${sp}</b></td><td>¥${PRICE_TABLE[sp].price.toFixed(3)}</td>
+        <td><b>${sp}</b>${(PRICE_TABLE[sp] && !PRICE_TABLE[sp].active)?'<span class="badge mask">已停用</span>':''}</td>
+        <td>¥${specPrice(sp).toFixed(3)}</td>
         <td>${fmt(s.specTot[sp])}</td><td>${fmt(s.batchSpecTot[sp])}</td>
         <td>${fmt(s.recvSpec[sp])}</td><td>${fmt(s.leftSpec[sp])}</td>
-        <td class="money">¥${(s.leftSpec[sp]*PRICE_TABLE[sp].price).toFixed(2)}</td>
+        <td class="money">¥${(s.leftSpec[sp]*specPrice(sp)).toFixed(2)}</td>
       </tr>`).join("")}`;
 }
 function renderBoard(){
@@ -337,7 +469,7 @@ function renderBoard(){
   if(kw) list=list.filter(x=>((x.name||"")+(x.phone||"")).toLowerCase().includes(kw));
   list.sort((a,b)=>b.buckets-a.buckets);
   $("board-table").innerHTML=`
-    <tr><th>类型</th><th>名称</th><th>手机号</th><th>规格</th><th>桶数</th><th>日期</th><th>善款</th><th></th></tr>
+    <tr><th>类型</th><th>名称</th><th>手机号</th><th>规格</th><th>桶数</th><th>当时单价</th><th>善款</th><th>日期</th><th></th></tr>
     ${list.map(r=>{
       const k=KIND_MAP[r.kind]||KIND_MAP.person;
       const idx=state.board.indexOf(r);
@@ -345,13 +477,14 @@ function renderBoard(){
         <td><span class="badge ${k.cls}">${k.label}</span></td>
         <td>${r.name}${r.masked?'<span class="badge mask">加密</span>':''}</td>
         <td>${r.phone}</td><td>${r.spec}</td><td><b>${fmt(r.buckets)}</b></td>
+        <td>¥${recPrice(r).toFixed(3)}</td>
+        <td class="money">¥${(r.buckets*recPrice(r)).toFixed(2)}</td>
         <td>${r.date} ${r.time||''}</td>
-        <td class="money">¥${(r.buckets*PRICE_TABLE[r.spec].price).toFixed(2)}</td>
         <td><div class="row-acts">
           <button class="btn btn-line btn-sm" onclick="openRecord(${idx})">编辑</button>
           <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delRecord(${idx})">删除</button>
         </div></td></tr>`;
-    }).join("")||`<tr><td colspan="8" style="text-align:center;color:var(--ink-3);padding:30px">无符合条件的记录</td></tr>`}`;
+    }).join("")||`<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:30px">无符合条件的记录</td></tr>`}`;
 }
 function renderCases(){
   $("case-list").innerHTML=state.cases.map((c,i)=>`
@@ -380,8 +513,8 @@ function renderBatches(){
         <b>${b.time}</b>
         <span class="money">¥${batchMoney(b).toFixed(2)}</span>
       </div>
-      <div class="spec-line">规格明细：${SPECS.map(sp=>`${sp}×${fmt(b.items[sp]||0)}`).join(" · ")} · 合计 ${fmt(batchBuckets(b))} 桶</div>
-      <div class="note" style="margin-top:6px">转交 ${b.org} ｜ ${b.note}</div>
+      <div class="spec-line">规格明细：${Object.entries(b.items||{}).map(([sp,n])=>`${sp}×${fmt(n)}`).join(" · ")} · 合计 ${fmt(batchBuckets(b))} 桶</div>
+      <div class="note" style="margin-top:6px">转交 ${b.org||""} ｜ ${b.note||""}</div>
       <div class="row-acts" style="margin-top:12px">
         <button class="btn btn-line btn-sm" onclick="openBatch(${i})">编辑</button>
         <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delBatch(${i})">删除</button>
@@ -421,27 +554,144 @@ async function saveRate(key, inputId){
   renderCost();
 }
 
+/* ============ 渲染：空桶价目维护 ============ */
+function renderPriceTab(){
+  const tb = document.getElementById("price-table");
+  if(!tb) return;
+  if(!priceRows.length){
+    tb.innerHTML = `<tr><td style="text-align:center;padding:26px;color:#9c928b">还没有价目，先在上方新增一条规格</td></tr>`;
+    return;
+  }
+  tb.innerHTML = `
+    <tr><th>规格名称</th><th>回收单价（元/个）</th><th>备注</th><th>状态</th><th style="text-align:right">操作</th></tr>
+    ${priceRows.map((p,i)=>`
+      <tr>
+        <td><input type="text" id="pname-${i}" value="${p.name}" style="width:130px"></td>
+        <td><input type="number" step="0.001" id="pprice-${i}" value="${p.price}" style="width:110px"></td>
+        <td><input type="text" id="premark-${i}" value="${(p.remark||"").replace(/"/g,"&quot;")}" style="width:150px"></td>
+        <td><span class="st ${p.active?"done":"off"}">${p.active?"启用":"停用"}</span></td>
+        <td><div class="row-acts">
+          <button class="btn btn-line btn-sm" onclick="savePrice(${i})">保存</button>
+          <button class="btn btn-sm" style="background:#f3f0ec;color:var(--ink-2)" onclick="togglePrice(${i})">${p.active?"停用":"启用"}</button>
+          <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delPrice(${i})">删除</button>
+        </div></td>
+      </tr>`).join("")}`;
+}
+
+async function addPrice(){
+  const name = $("new-spec-name").value.trim();
+  const price = Number($("new-spec-price").value);
+  const remark = $("new-spec-remark").value.trim();
+  if(!name){ alert("请填写规格名称"); return; }
+  if(!(price > 0)){ alert("请填写大于 0 的单价"); return; }
+  if(priceRows.some(p=>p.name===name)){ alert("该规格已存在，直接修改价格即可"); return; }
+  try{
+    if(API_ON){
+      await sb("/bucket_price", { method:"POST", body:[{ name:name, price:price, status:true, remark:remark }] });
+      await reloadPrices();
+    }else{
+      priceRows.push({ id:"local-"+Date.now(), name, price, active:true, remark });
+      rebuildSpecs();
+    }
+    $("new-spec-name").value=""; $("new-spec-price").value=""; $("new-spec-remark").value="";
+    logAction("新增空桶规格", `${name} · ¥${price}/个`);
+    renderAll();
+  }catch(e){ alert("新增失败："+(e.message||e)); }
+}
+
+async function savePrice(i){
+  const p = priceRows[i]; if(!p) return;
+  const name = $("pname-"+i).value.trim();
+  const price = Number($("pprice-"+i).value);
+  const remark = $("premark-"+i).value.trim();
+  if(!name){ alert("规格名称不能为空"); return; }
+  if(!(price > 0)){ alert("单价必须大于 0"); return; }
+  if(!confirm(`将【${p.name}】单价改为 ¥${price}？\n\n只影响之后新登记的单据，已保存的历史台账仍按原快照价计算。`)) return;
+  try{
+    if(API_ON && p.id && !String(p.id).startsWith("local-")){
+      await sb("/bucket_price?id=eq."+encodeURIComponent(p.id), { method:"PATCH", body:{ name:name, price:price, remark:remark } });
+      await reloadPrices();
+    }else{
+      p.name=name; p.price=price; p.remark=remark; rebuildSpecs();
+    }
+    logAction("修改价目", `${name} 单价调整为 ¥${price}/个（新单据生效）`);
+    renderAll();
+  }catch(e){ alert("保存失败："+(e.message||e)); }
+}
+
+async function togglePrice(i){
+  const p = priceRows[i]; if(!p) return;
+  try{
+    if(API_ON && p.id && !String(p.id).startsWith("local-")){
+      await sb("/bucket_price?id=eq."+encodeURIComponent(p.id), { method:"PATCH", body:{ status: !p.active } });
+      await reloadPrices();
+    }else{
+      p.active = !p.active; rebuildSpecs();
+    }
+    logAction(p.active?"启用规格":"停用规格", p.name);
+    renderAll();
+  }catch(e){ alert("操作失败："+(e.message||e)); }
+}
+
+async function delPrice(i){
+  const p = priceRows[i]; if(!p) return;
+  if(!confirm(`确定删除规格【${p.name}】？\n历史台账中已录入的单据不会被删除，仍按原快照价显示。`)) return;
+  try{
+    if(API_ON && p.id && !String(p.id).startsWith("local-")){
+      await sb("/bucket_price?id=eq."+encodeURIComponent(p.id), { method:"DELETE" });
+      await reloadPrices();
+    }else{
+      priceRows.splice(i,1); rebuildSpecs();
+    }
+    logAction("删除规格", p.name);
+    renderAll();
+  }catch(e){ alert("删除失败："+(e.message||e)); }
+}
+
 /* ============ 弹窗 ============ */
 let sheetMode="", sheetIndex=-1;
 function openRecord(i){
   sheetMode="record"; sheetIndex=i==null?-1:i;
-  const r=sheetIndex>=0?state.board[sheetIndex]:{kind:"person",name:"",phone:"",spec:"6.8L",buckets:1,date:new Date().toISOString().slice(0,10),time:"",masked:false};
-  $("sheet-title").textContent=sheetIndex>=0?"编辑回收登记":"新增回收登记";
+  const r = sheetIndex>=0 ? state.board[sheetIndex]
+    : {kind:"person",name:"",phone:"",spec:(SPECS[0]||"6.8L"),buckets:1,date:new Date().toISOString().slice(0,10),time:"",masked:false,snap_price:specPrice(SPECS[0])};
+  const specsForForm = allSpecs().length ? allSpecs() : SPECS;
+  $("sheet-title").textContent = sheetIndex>=0?"编辑回收登记":"新增回收登记";
   $("sheet-body").innerHTML=`
     <div class="form-grid">
       <div class="field"><label>类型</label><select id="f-kind2">
         ${Object.entries(KIND_MAP).map(([k,v])=>`<option value="${k}" ${r.kind===k?"selected":""}>${v.label}</option>`).join("")}</select></div>
       <div class="field"><label>名称 / 称谓</label><input id="f-name" value="${r.name||""}"></div>
       <div class="field"><label>手机号</label><input id="f-phone" value="${r.phone||""}"></div>
-      <div class="field"><label>规格</label><select id="f-spec">
-        ${SPECS.map(sp=>`<option value="${sp}" ${r.spec===sp?"selected":""}>${sp}</option>`).join("")}</select></div>
+      <div class="field"><label>桶规格</label><select id="f-spec" onchange="onSpecChange()">
+        ${specsForForm.map(sp=>`<option value="${sp}" ${r.spec===sp?"selected":""}>${sp}${PRICE_TABLE[sp]?`（¥${specPrice(sp).toFixed(3)}）`:""}</option>`).join("")}
+      </select></div>
+      <div class="field"><label>本次单价（快照保存，可手动改）</label><input type="number" step="0.001" id="f-price" value="${(Number(recPrice(r)) || specPrice(r.spec) || 0) || ""}"></div>
       <div class="field"><label>桶数</label><input type="number" id="f-buckets" min="1" value="${r.buckets||1}"></div>
       <div class="field"><label>日期</label><input type="date" id="f-date" value="${r.date||""}"></div>
       <div class="field"><label>时间（可选）</label><input id="f-time" value="${r.time||""}" placeholder="如 11-27 10:30"></div>
       <div class="field"><label>名称是否加密</label><select id="f-masked"><option value="0" ${!r.masked?"selected":""}>否（全称/称谓展示）</option><option value="1" ${r.masked?"selected":""}>是（星号加密）</option></select></div>
-    </div>`;
+    </div>
+    <p class="note" style="margin-top:10px" id="f-calc"></p>`;
+  if(sheetIndex<0) $("f-price").value = specPrice($("f-spec").value) || "";
+  updateCalc();
   $("mask").classList.add("show");
 }
+function onSpecChange(){
+  const sp = $("f-spec").value;
+  const p = specPrice(sp);
+  if(p>0) $("f-price").value = p;
+  updateCalc();
+}
+function updateCalc(){
+  const b = Number($("f-buckets") ? $("f-buckets").value : 0) || 0;
+  const p = Number($("f-price") ? $("f-price").value : 0) || 0;
+  const el = $("f-calc");
+  if(el) el.textContent = `本次善款：${b} 桶 × ¥${p.toFixed(3)} = ¥${(b*p).toFixed(2)}（保存时该单价会作为快照写入本单据）`;
+}
+document.addEventListener("input", e=>{
+  if(e.target && (e.target.id==="f-buckets" || e.target.id==="f-price")) updateCalc();
+});
+
 function openCase(i){
   sheetMode="case"; sheetIndex=i==null?-1:i;
   const c=sheetIndex>=0?state.cases[sheetIndex]:{code:"",region:"",status:"wait",desc:"",money:0,source:"",date:"待公示"};
@@ -462,13 +712,15 @@ function openCase(i){
 }
 function openBatch(i){
   sheetMode="batch"; sheetIndex=i==null?-1:i;
-  const b=sheetIndex>=0?state.batches[sheetIndex]:{time:new Date().toISOString().slice(0,10),items:{"6.8L":0,"15L":0,"16.8L":0},org:"",note:""};
+  const empty = {}; allSpecs().forEach(sp=>empty[sp]=0);
+  const b=sheetIndex>=0?state.batches[sheetIndex]:{time:new Date().toISOString().slice(0,10),items:empty,org:"",note:""};
+  const specsForForm = allSpecs().length ? allSpecs() : SPECS;
   $("sheet-title").textContent=sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
   $("sheet-body").innerHTML=`
     <div class="form-grid">
       <div class="field"><label>批次日期</label><input type="date" id="f-time" value="${b.time||""}"></div>
       <div class="field"><label>转交机构</label><input id="f-org" value="${b.org||""}"></div>
-      ${SPECS.map(sp=>`<div class="field"><label>${sp} 桶数（单价 ¥${PRICE_TABLE[sp].price.toFixed(3)}/桶）</label><input type="number" min="0" id="f-${sp}" value="${b.items[sp]||0}"></div>`).join("")}
+      ${specsForForm.map(sp=>`<div class="field"><label>${sp} 桶数（当前单价 ¥${specPrice(sp).toFixed(3)}/桶）</label><input type="number" min="0" id="f-${sp}" value="${(b.items||{})[sp]||0}"></div>`).join("")}
       <div class="field full"><label>备注说明</label><textarea id="f-note" rows="2">${b.note||""}</textarea></div>
     </div>`;
   $("mask").classList.add("show");
@@ -480,15 +732,21 @@ async function submitSheet(){
   const btn=$("sheet-save"); if(btn){ btn.disabled=true; btn.textContent="保存中..."; }
   try{
     if(sheetMode==="record"){
+      const spec=$("f-spec").value;
+      const snap=Number($("f-price").value);
+      if(!(snap>0)){ alert("请填写本次单价"); return; }
       const rec={kind:$("f-kind2").value,name:$("f-name").value.trim(),phone:$("f-phone").value.trim(),
-        spec:$("f-spec").value,buckets:Math.max(1,Number($("f-buckets").value)||1),date:$("f-date").value,
-        time:$("f-time").value.trim(),masked:$("f-masked").value==="1"};
+        spec:spec,buckets:Math.max(1,Number($("f-buckets").value)||1),date:$("f-date").value,
+        time:$("f-time").value.trim(),masked:$("f-masked").value==="1",snap_price:snap};
       if(!rec.name||!rec.phone){ alert("请填写名称与手机号"); return; }
       act = sheetIndex>=0?"编辑回收登记":"新增回收登记";
-      detail = `${rec.name} · ${rec.spec} ${fmt(rec.buckets)} 桶 · ${rec.phone}`;
+      detail = `${rec.name} · ${rec.spec} ${fmt(rec.buckets)} 桶 · 快照 ¥${snap}/桶`;
       if(API_ON){
         const cur = sheetIndex>=0?state.board[sheetIndex]:null;
-        if(cur && cur.id) await AXH_SB.updateRecord(cur.id, rec); else await AXH_SB.addRecord(rec);
+        const body = { kind:rec.kind, name:rec.name, masked:rec.masked, phone:rec.phone, spec:rec.spec,
+          buckets:rec.buckets, record_date:rec.date, record_time:rec.time, spec_name:rec.spec, snap_price:rec.snap_price };
+        if(cur && cur.id) await sb("/recycle_record?id=eq."+encodeURIComponent(cur.id), { method:"PATCH", body });
+        else await sb("/recycle_record", { method:"POST", body:[body] });
       }else{
         if(sheetIndex>=0) state.board[sheetIndex]=rec; else state.board.push(rec);
       }
@@ -498,7 +756,7 @@ async function submitSheet(){
         source:$("f-source").value.trim(),date:$("f-date").value.trim()};
       if(!c.region){ alert("请填写帮扶对象/地区"); return; }
       act = sheetIndex>=0?"编辑帮扶对象":"新增帮扶对象";
-      detail = `${c.region} · ¥${fmt(c.money)} · ${c.status==="done"?"已拨付":"待拨付"}`;
+      detail = `${c.region} · ¥${fmt(c.money)}`;
       if(API_ON){
         const cur = sheetIndex>=0?state.cases[sheetIndex]:null;
         if(cur && cur.id) await AXH_SB.updateCase(cur.id, c); else await AXH_SB.addCase(c);
@@ -507,7 +765,7 @@ async function submitSheet(){
         if(sheetIndex>=0) state.cases[sheetIndex]=c; else state.cases.push(c);
       }
     }else if(sheetMode==="batch"){
-      const items={}; SPECS.forEach(sp=>items[sp]=Math.max(0,Number($("f-"+sp).value)||0));
+      const items={}; allSpecs().forEach(sp=>{ const el=$("f-"+sp); if(el) items[sp]=Math.max(0,Number(el.value)||0); });
       const b={time:$("f-time").value,items,org:$("f-org").value.trim(),note:$("f-note").value.trim()};
       act = sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
       detail = `${b.time} · ${b.org} · 兑换 ¥${batchMoney(b).toFixed(2)}`;
@@ -533,7 +791,8 @@ async function delRecord(i){
   if(!confirm("确定删除该条回收登记？")) return;
   logAction("删除回收登记", `${r.name} · ${r.spec} ${fmt(r.buckets)} 桶`);
   try{
-    if(API_ON && r.id) await AXH_SB.delRecord(r.id); else state.board.splice(i,1);
+    if(API_ON && r.id) await sb("/recycle_record?id=eq."+encodeURIComponent(r.id), { method:"DELETE" });
+    else state.board.splice(i,1);
     if(!API_ON) save();
     await reload();
   }catch(e){ alert("删除失败："+(e.message||e)); }
@@ -558,10 +817,6 @@ async function delBatch(i){
     await reload();
   }catch(e){ alert("删除失败："+(e.message||e)); }
 }
-function resetData(){
-  if(API_ON){ alert("在线模式下数据存于 Supabase，如需清空请在数据库侧操作（TRUNCATE 对应表）。"); return; }
-  if(confirm("确定清空当前后台数据并恢复演示种子？")){ state=seedState(); logAction("重置演示数据","已恢复内置演示台账"); save(); renderAll(); }
-}
 function exportJSON(){
   const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="爱心回收台账.json"; a.click();
@@ -572,14 +827,16 @@ document.querySelectorAll("#tabs button").forEach(btn=>{
   btn.addEventListener("click",()=>{
     document.querySelectorAll("#tabs button").forEach(b=>b.classList.remove("on"));
     btn.classList.add("on");
-    ["dash","board","cases","batches","cost","logs"].forEach(t=>$("tab-"+t).style.display=t===btn.dataset.tab?"":"none");
+    ["dash","board","price","cases","batches","cost","logs"].forEach(t=>$("tab-"+t).style.display=t===btn.dataset.tab?"":"none");
+    if(btn.dataset.tab==="price") renderPriceTab();
   });
 });
-function renderAll(){ renderDash(); renderBoard(); renderCases(); renderBatches(); renderCost(); renderLogs(); }
+function renderAll(){ renderDash(); renderBoard(); renderPriceTab(); renderCases(); renderBatches(); renderCost(); renderLogs(); }
 
 (async function boot(){
   $("mode-tag").textContent = API_ON ? "在线模式" : "演示模式";
   $("login-sub").textContent = API_ON ? "Supabase 账号登录 · 仅限授权人员" : "爱心回收台账管理 · 仅限授权人员（默认密码 8888）";
+  try{ await reloadPrices(); }catch(e){ console.error(e); }
   if(API_ON){
     $("login-email").style.display="block";
     if(AXH_SB.isSignedIn()){
@@ -589,6 +846,7 @@ function renderAll(){ renderDash(); renderBoard(); renderCases(); renderBatches(
   }else{
     load(); gateAuth();
   }
+  if(!state) load();
   syncRateInputs();
   $("rate-note").textContent = API_ON ? "比例保存在 Supabase sys_config，公示页实时读取。" : "比例保存在本浏览器，公示页同浏览器可见。";
   renderAll();

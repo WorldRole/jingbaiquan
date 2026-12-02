@@ -97,6 +97,7 @@ input[disabled]{background:#f7f4f1;color:var(--ink-3)}
       <div class="sub">回收台账 / 空桶价目 / 帮扶对象 / 捐赠批次 / 成本指标</div>
     </div>
     <div class="acts">
+      <button class="btn btn-ghost" onclick="openPwd()">修改密码</button>
       <button class="btn btn-ghost" onclick="exportJSON()">导出 JSON</button>
       <button class="btn btn-ghost" onclick="logout()">退出</button>
     </div>
@@ -727,11 +728,61 @@ function openBatch(i){
 }
 function closeSheet(){ $("mask").classList.remove("show"); }
 
+/* ============ 修改登录密码 ============ */
+function openPwd(){
+  sheetMode="pwd"; sheetIndex=-1;
+  $("sheet-title").textContent="修改登录密码";
+  $("sheet-body").innerHTML = API_ON
+    ? `<div class="form-grid">
+        <div class="field full"><label>当前登录邮箱</label><input id="p-email" value="${(CFG.adminEmail||"")}" placeholder="管理员邮箱"></div>
+        <div class="field full"><label>新密码（至少 6 位）</label><input type="password" id="p-new" autocomplete="new-password"></div>
+        <div class="field full"><label>确认新密码</label><input type="password" id="p-cf" autocomplete="new-password"></div>
+      </div>
+      <p class="note" style="margin-top:10px">密码由 Supabase 账号体系保存，修改后请用新密码重新登录。</p>`
+    : `<div class="form-grid">
+        <div class="field full"><label>原密码</label><input type="password" id="p-old" autocomplete="current-password"></div>
+        <div class="field"><label>新密码（至少 4 位）</label><input type="password" id="p-new" autocomplete="new-password"></div>
+        <div class="field"><label>确认新密码</label><input type="password" id="p-cf" autocomplete="new-password"></div>
+      </div>`;
+  $("mask").classList.add("show");
+}
+
+async function changePwdOnline(newPwd){
+  const token = sbToken();
+  if(!token) throw new Error("当前登录状态已失效，请重新登录后再改密码");
+  const res = await fetch(String(CFG.url||"").replace(/\/+$/,"") + "/auth/v1/user", {
+    method:"PUT",
+    headers:{ apikey: CFG.anonKey||"", Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ password: newPwd })
+  });
+  const data = await res.json().catch(()=>null);
+  if(!res.ok){
+    throw new Error((data && (data.msg || data.error_description || data.message)) || ("HTTP " + res.status));
+  }
+  return data;
+}
+
 async function submitSheet(){
   let act="", detail="";
   const btn=$("sheet-save"); if(btn){ btn.disabled=true; btn.textContent="保存中..."; }
   try{
-    if(sheetMode==="record"){
+    if(sheetMode==="pwd"){
+      const nw=$("p-new").value.trim(), cf=$("p-cf").value.trim();
+      if(API_ON){
+        if(nw.length<6){ alert("新密码至少 6 位"); return; }
+        if(nw!==cf){ alert("两次输入的新密码不一致"); return; }
+        await changePwdOnline(nw);
+        alert("密码已修改，下次登录请使用新密码");
+      }else{
+        const old=$("p-old").value.trim();
+        if(hashPwd(old)!==getPwdHash()){ alert("原密码不正确"); return; }
+        if(nw.length<4){ alert("新密码至少 4 位"); return; }
+        if(nw!==cf){ alert("两次输入的新密码不一致"); return; }
+        localStorage.setItem(PWD_KEY, hashPwd(nw));
+        alert("密码已修改");
+      }
+      act="修改密码"; detail="后台登录密码已更新";
+    }else if(sheetMode==="record"){
       const spec=$("f-spec").value;
       const snap=Number($("f-price").value);
       if(!(snap>0)){ alert("请填写本次单价"); return; }

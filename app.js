@@ -177,8 +177,12 @@ function getSummary(){
   const donated = state.cases.filter(c => c.status === "done").reduce((s, c) => s + Number(c.money || 0), 0);
   const undonated = Math.max(redeemed - donated, 0);
 
+  const ledgerTotal = specs.reduce((s, sp) => s + Number(ledger[sp] || 0), 0);
+  const recordTotal = specs.reduce((s, sp) => s + specTot[sp], 0);
+
   return { specs, specTot, batchSpecTot, recvSpec, leftSpec,
-    redeemed, unredeemed, totalBuckets, recvBuckets, leftBuckets, donated, undonated };
+    redeemed, unredeemed, totalBuckets, recvBuckets, leftBuckets, donated, undonated,
+    ledgerTotal, recordTotal };
 }
 
 /* ============ 首页 ============ */
@@ -195,7 +199,7 @@ function renderStats(){
   $("stat-families").innerHTML = fmt(state.cases.length) + "<small>批</small>";
   $("fam-split").innerHTML = `<span class="on">已拨付 ${done}</span> · <span class="wait">待拨付 ${wait}</span>`;
   $("stat-today").innerHTML = fmt(s.recvBuckets) + "<small>桶</small>";
-  $("today-split").innerHTML = `<span class="blue">已出 ${fmt(disposed)}</span> · <span class="wait">结余 ${fmt(s.leftBuckets)}</span>`;
+  $("today-split").innerHTML = `<span class="blue">已出 ${fmt(disposed)}</span> · <span class="wait">结余 ${fmt(s.leftBuckets)}</span> · 期初 ${fmt(s.ledgerTotal)} + 台账 ${fmt(s.recordTotal)}`;
 }
 
 /* 价目表容器：优先用带 id 的容器；否则就地改造首页静态价目块（保留表头、清掉写死的行） */
@@ -390,6 +394,14 @@ function renderGivingSummary(){
   <div class="metric m-orange"><div class="ml">待入账善款<span class="live">实时</span></div><div class="mv" id="unr-mv">¥${s.unredeemed.toFixed(2)}</div></div>
   <div class="metric m-red"><div class="ml">累计已帮扶支出</div><div class="mv">¥${s.donated.toFixed(2)}</div></div>
   <div class="metric m-gray"><div class="ml">待帮扶结余</div><div class="mv">¥${s.undonated.toFixed(2)}</div></div>`;
+
+  const disposed = Object.values(s.batchSpecTot).reduce((a, c) => a + c, 0);
+  const nt = document.querySelector("#view-giving p.notice");
+  if (nt) {
+    nt.textContent = "累计回收空桶 " + fmt(s.recvBuckets) + " 桶 = 期初存量 " + fmt(s.ledgerTotal) +
+      " 桶 + 台账登记 " + fmt(s.recordTotal) + " 桶；已入批次 " + fmt(disposed) +
+      " 桶，结余 " + fmt(s.leftBuckets) + " 桶。与后台「累计回收空桶」同一口径。";
+  }
 }
 
 function renderBatches(){

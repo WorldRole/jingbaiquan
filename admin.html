@@ -29,6 +29,7 @@ body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-s
 .kpi .v{font-size:22px;font-weight:900;margin-top:6px}
 .kpi .v small{font-size:12px;font-weight:500;color:var(--ink-3);margin-left:2px}
 .kpi.g .v{color:var(--green)}.kpi.o .v{color:var(--orange)}.kpi.r .v{color:var(--red)}.kpi.b .v{color:var(--blue)}
+.kpi-sub{font-size:11px;color:var(--ink-3);margin-top:5px;line-height:1.5}
 .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:16px}
 .card h3{font-size:15px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -124,7 +125,7 @@ input[disabled]{background:#f7f4f1;color:var(--ink-3)}
 
   <section id="tab-board" style="display:none">
     <div class="card">
-      <h3>回收登记台账 <button class="btn btn-primary btn-sm" onclick="openRecord()">＋ 新增登记</button></h3>
+      <h3>回收登记台账 <span><button class="btn btn-line btn-sm" onclick="openStock()">期初存量</button> <button class="btn btn-primary btn-sm" onclick="openRecord()">＋ 新增登记</button></span></h3>
       <div class="filters">
         <select id="f-kind" onchange="renderBoard()">
           <option value="all">全部类型</option>
@@ -135,6 +136,7 @@ input[disabled]{background:#f7f4f1;color:var(--ink-3)}
         </select>
         <input type="text" id="f-kw" placeholder="搜索名称 / 手机号" oninput="renderBoard()">
       </div>
+      <div class="note" id="board-recon" style="margin-bottom:10px"></div>
       <table id="board-table"></table>
     </div>
   </section>
@@ -170,6 +172,7 @@ input[disabled]{background:#f7f4f1;color:var(--ink-3)}
   <section id="tab-batches" style="display:none">
     <div class="card">
       <h3>捐赠批次明细 <button class="btn btn-primary btn-sm" onclick="openBatch()">＋ 新增批次</button></h3>
+      <div class="note" id="batch-recon" style="margin-bottom:10px"></div>
       <div id="batch-list"></div>
     </div>
   </section>
@@ -342,6 +345,16 @@ function allSpecs(){
   state.batches.forEach(b=>Object.keys(b.items||{}).forEach(k=>{ if(k) set.add(k); }));
   return [...set];
 }
+/* 某规格的可出池：期初存量 + 台账登记 */
+function stockOf(sp){
+  const led = Number((state.ledger.bucketsBySpec||{})[sp]||0);
+  const rec = state.board.reduce((a,r)=>a+(r.spec===sp?Number(r.buckets||0):0),0);
+  return led + rec;
+}
+/* 其它批次已出桶数（skipIdx 为正在编辑的批次下标，排除自身） */
+function usedBatchesOf(sp, skipIdx){
+  return state.batches.reduce((a,b,i)=> i===skipIdx ? a : a+Number((b.items||{})[sp]||0), 0);
+}
 
 /* ============ 数据层 ============ */
 let state;
@@ -436,8 +449,16 @@ function summary(){
   const undonated = Math.max(redeemed-donated,0);
   const keys=new Set();
   state.board.forEach(r=>{ keys.add(MERGE_KINDS.includes(r.kind)?r.kind+"|"+r.name:"p|"+(r.phone||r.id)); });
+  const ledgerBySpec = {};
+  specs.forEach(sp=>{ ledgerBySpec[sp] = Number(ledger[sp]||0); });
+  const ledgerTotal = specs.reduce((sum,sp)=>sum+ledgerBySpec[sp],0);
+  const specTotTotal = specs.reduce((sum,sp)=>sum+specTot[sp],0);
+  const batchTotal = specs.reduce((sum,sp)=>sum+batchSpecTot[sp],0);
+  const recvTotal = ledgerTotal + specTotTotal;
+  const overSpecs = specs.filter(sp=>batchSpecTot[sp] > recvSpec[sp]);
   return {specTot, redeemed, unredeemed, donated, undonated, batchSpecTot, recvSpec, leftSpec, specs,
-    leftBuckets, totalTimes:state.board.length, totalPeople:keys.size};
+    leftBuckets, totalTimes:state.board.length, totalPeople:keys.size,
+    ledgerBySpec, ledgerTotal, specTotTotal, batchTotal, recvTotal, overSpecs};
 }
 
 /* ============ 渲染 ============ */
@@ -450,18 +471,27 @@ function renderDash(){
     <div class="kpi"><div class="l">待帮扶结余</div><div class="v">¥${s.undonated.toFixed(2)}</div></div>
     <div class="kpi b"><div class="l">累计参与人次</div><div class="v">${fmt(s.totalTimes)}<small>次</small></div></div>
     <div class="kpi b"><div class="l">累计参与人数</div><div class="v">${fmt(s.totalPeople)}<small>人</small></div></div>
-    <div class="kpi"><div class="l">累计回收空桶</div><div class="v">${fmt(s.specs.reduce((a,sp)=>a+s.recvSpec[sp],0))}<small>桶</small></div></div>
+    <div class="kpi"><div class="l">累计回收空桶</div><div class="v">${fmt(s.recvTotal)}<small>桶</small></div><div class="kpi-sub">期初存量 ${fmt(s.ledgerTotal)} · 台账登记 ${fmt(s.specTotTotal)}</div></div>
     <div class="kpi o"><div class="l">结余未入账桶数</div><div class="v">${fmt(s.leftBuckets)}<small>桶</small></div></div>`;
   $("spec-table").innerHTML=`
-    <tr><th>规格</th><th>当前单价</th><th>榜单回收</th><th>已入批次</th><th>累计回收</th><th>结余桶数</th><th>结余折算善款</th></tr>
+    <tr><th>规格</th><th>当前单价</th><th>期初存量</th><th>台账登记</th><th>累计回收</th><th>已入批次</th><th>结余桶数</th><th>结余折算善款</th></tr>
     ${s.specs.map(sp=>`
       <tr>
         <td><b>${sp}</b>${(PRICE_TABLE[sp] && !PRICE_TABLE[sp].active)?'<span class="badge mask">已停用</span>':''}</td>
         <td>¥${specPrice(sp).toFixed(3)}</td>
-        <td>${fmt(s.specTot[sp])}</td><td>${fmt(s.batchSpecTot[sp])}</td>
-        <td>${fmt(s.recvSpec[sp])}</td><td>${fmt(s.leftSpec[sp])}</td>
+        <td>${fmt(s.ledgerBySpec[sp])}</td><td>${fmt(s.specTot[sp])}</td>
+        <td>${fmt(s.recvSpec[sp])}</td>
+        <td>${fmt(s.batchSpecTot[sp])}${s.batchSpecTot[sp]>s.recvSpec[sp]?' <span class="badge mask" style="background:#fdecea;color:var(--red)">超支</span>':''}</td>
+        <td>${fmt(s.leftSpec[sp])}</td>
         <td class="money">¥${(s.leftSpec[sp]*specPrice(sp)).toFixed(2)}</td>
-      </tr>`).join("")}`;
+      </tr>`).join("")}
+    <tr style="border-top:2px solid var(--line)">
+      <td><b>合计</b></td><td>—</td>
+      <td><b>${fmt(s.ledgerTotal)}</b></td><td><b>${fmt(s.specTotTotal)}</b></td>
+      <td><b>${fmt(s.recvTotal)}</b></td><td><b>${fmt(s.batchTotal)}</b></td>
+      <td><b>${fmt(s.leftBuckets)}</b></td>
+      <td class="money"><b>¥${s.specs.reduce((a,sp)=>a+s.leftSpec[sp]*specPrice(sp),0).toFixed(2)}</b></td>
+    </tr>`;
 }
 function renderBoard(){
   const kind=$("f-kind").value, kw=$("f-kw").value.trim().toLowerCase();
@@ -469,6 +499,12 @@ function renderBoard(){
   if(kind!=="all") list=list.filter(x=>x.kind===kind);
   if(kw) list=list.filter(x=>((x.name||"")+(x.phone||"")).toLowerCase().includes(kw));
   list.sort((a,b)=>b.buckets-a.buckets);
+  const s=summary();
+  const recon=document.getElementById("board-recon");
+  if(recon){
+    recon.innerHTML = "台账登记 <b>"+fmt(s.specTotTotal)+"</b> 桶 ＋ 期初存量 <b>"+fmt(s.ledgerTotal)+"</b> 桶 ＝ 累计回收 <b>"+fmt(s.recvTotal)+"</b> 桶 ｜ 已入批次 <b>"+fmt(s.batchTotal)+"</b> 桶 ｜ 结余 <b>"+fmt(s.leftBuckets)+"</b> 桶" +
+      (s.overSpecs.length ? ' <span style="color:var(--red)">⚠️ '+s.overSpecs.map(sp=>sp+" 批次已出 "+fmt(s.batchSpecTot[sp])+" 桶，超过累计回收 "+fmt(s.recvSpec[sp])+" 桶").join("；")+'</span>' : "");
+  }
   $("board-table").innerHTML=`
     <tr><th>类型</th><th>名称</th><th>手机号</th><th>规格</th><th>桶数</th><th>当时单价</th><th>善款</th><th>日期</th><th></th></tr>
     ${list.map(r=>{
@@ -485,7 +521,12 @@ function renderBoard(){
           <button class="btn btn-line btn-sm" onclick="openRecord(${idx})">编辑</button>
           <button class="btn btn-sm" style="background:#fdecea;color:var(--red)" onclick="delRecord(${idx})">删除</button>
         </div></td></tr>`;
-    }).join("")||`<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:30px">无符合条件的记录</td></tr>`}`;
+    }).join("")||`<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:30px">无符合条件的记录</td></tr>`}
+    ${list.length?`<tr style="border-top:2px solid var(--line)">
+      <td colspan="4"><b>合计 ${list.length} 条</b></td>
+      <td><b>${fmt(list.reduce((a,c)=>a+Number(c.buckets||0),0))}</b></td><td>—</td>
+      <td class="money">¥${list.reduce((a,c)=>a+Number(c.buckets||0)*recPrice(c),0).toFixed(2)}</td>
+      <td colspan="2"></td></tr>`:""}`;
 }
 function renderCases(){
   $("case-list").innerHTML=state.cases.map((c,i)=>`
@@ -508,6 +549,12 @@ function renderCases(){
     </div>`).join("")||`<p class="note" style="text-align:center;padding:20px 0">暂无帮扶记录</p>`;
 }
 function renderBatches(){
+  const s=summary();
+  const recon=document.getElementById("batch-recon");
+  if(recon){
+    recon.innerHTML = "批次已出 <b>"+fmt(s.batchTotal)+"</b> 桶，可用池 = 累计回收 <b>"+fmt(s.recvTotal)+"</b> 桶（台账 "+fmt(s.specTotTotal)+" ＋ 期初 "+fmt(s.ledgerTotal)+"），结余 <b>"+fmt(s.leftBuckets)+"</b> 桶" +
+      (s.overSpecs.length ? ' <span style="color:var(--red)">⚠️ '+s.overSpecs.map(sp=>sp+" 超支 "+fmt(s.batchSpecTot[sp]-s.recvSpec[sp])+" 桶").join("；")+'</span>' : "");
+  }
   $("batch-list").innerHTML=state.batches.map((b,i)=>`
     <div class="card" style="box-shadow:none;border:1px solid var(--line);margin-bottom:12px">
       <div style="display:flex;justify-content:space-between;align-items:center">
@@ -721,9 +768,23 @@ function openBatch(i){
     <div class="form-grid">
       <div class="field"><label>批次日期</label><input type="date" id="f-time" value="${b.time||""}"></div>
       <div class="field"><label>转交机构</label><input id="f-org" value="${b.org||""}"></div>
-      ${specsForForm.map(sp=>`<div class="field"><label>${sp} 桶数（当前单价 ¥${specPrice(sp).toFixed(3)}/桶）</label><input type="number" min="0" id="f-${sp}" value="${(b.items||{})[sp]||0}"></div>`).join("")}
+      ${specsForForm.map(sp=>`<div class="field"><label>${sp} 桶数（可用 ${fmt(Math.max(stockOf(sp)-usedBatchesOf(sp,sheetIndex),0))} 桶 · 单价 ¥${specPrice(sp).toFixed(3)}）</label><input type="number" min="0" id="f-${sp}" value="${(b.items||{})[sp]||0}"></div>`).join("")}
       <div class="field full"><label>备注说明</label><textarea id="f-note" rows="2">${b.note||""}</textarea></div>
     </div>`;
+  $("mask").classList.add("show");
+}
+function openStock(){
+  sheetMode="stock"; sheetIndex=-1;
+  const specs = allSpecs().length ? allSpecs() : SPECS;
+  const cur = state.ledger.bucketsBySpec || {};
+  $("sheet-title").textContent="期初存量（系统上线前已回收的桶数）";
+  $("sheet-body").innerHTML=`
+    <div class="form-grid">
+      ${specs.map(sp=>`<div class="field"><label>${sp} 期初桶数</label><input type="number" min="0" id="st-${sp}" value="${Number(cur[sp]||0)}"></div>`).join("")}
+    </div>
+    <p class="note" style="margin-top:10px">
+      累计回收空桶 = 期初存量 + 台账登记。公示页「累计回收空桶」与此完全同一口径；期初存量保存在 Supabase sys_config（buckets_by_spec）。
+    </p>`;
   $("mask").classList.add("show");
 }
 function closeSheet(){ $("mask").classList.remove("show"); }
@@ -782,6 +843,14 @@ async function submitSheet(){
         alert("密码已修改");
       }
       act="修改密码"; detail="后台登录密码已更新";
+    }else if(sheetMode==="stock"){
+      const specs = allSpecs().length ? allSpecs() : SPECS;
+      const obj = {};
+      specs.forEach(sp=>{ const el=$("st-"+sp); if(el) obj[sp]=Math.max(0,Number(el.value)||0); });
+      state.ledger.bucketsBySpec = obj;
+      if(API_ON) await AXH_SB.setConfig("buckets_by_spec", obj);
+      else save();
+      act="修改期初存量"; detail=specs.map(sp=>`${sp} ${fmt(obj[sp])} 桶`).join(" · ");
     }else if(sheetMode==="record"){
       const spec=$("f-spec").value;
       const snap=Number($("f-price").value);
@@ -817,6 +886,12 @@ async function submitSheet(){
       }
     }else if(sheetMode==="batch"){
       const items={}; allSpecs().forEach(sp=>{ const el=$("f-"+sp); if(el) items[sp]=Math.max(0,Number(el.value)||0); });
+      const bad = Object.keys(items).filter(sp=>items[sp] > stockOf(sp) - usedBatchesOf(sp, sheetIndex));
+      if(bad.length){
+        alert("以下规格可出桶数不足，请先补录回收登记或调小桶数：\n\n" +
+          bad.map(sp=>`${sp}：可用 ${fmt(Math.max(stockOf(sp)-usedBatchesOf(sp,sheetIndex),0))} 桶，本次填 ${fmt(items[sp])} 桶`).join("\n"));
+        return;
+      }
       const b={time:$("f-time").value,items,org:$("f-org").value.trim(),note:$("f-note").value.trim()};
       act = sheetIndex>=0?"编辑捐赠批次":"新增捐赠批次";
       detail = `${b.time} · ${b.org} · 兑换 ¥${batchMoney(b).toFixed(2)}`;

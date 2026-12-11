@@ -386,18 +386,41 @@ async function loadFromApi(){
   try{
     const lg = await AXH_SB.getLogs(200);
     state.logs = (lg||[]).map(x=>({ time:String(x.created_at||"").replace("T"," ").slice(0,19), action:x.action, detail:x.detail }));
-  }catch(e){}
+    logWriteErr = "";
+  }catch(e){
+    logWriteErr = "读取失败：" + String((e && e.message) || e || "未知错误").replace("[AXH_SB] ","");
+    try{
+      const cache = JSON.parse(localStorage.getItem("axh_admin_logs_cache")||"[]");
+      if(cache.length) state.logs = cache;
+    }catch(_){}
+  }
 }
 function nowStamp(){ const d=new Date(); const p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+let logWriteErr = "";
 function logAction(action, detail){
   state.logs.unshift({time:nowStamp(), action, detail:detail||""});
   if(state.logs.length>200) state.logs.length=200;
-  if(API_ON && AXH_SB.isSignedIn()) AXH_SB.log(action, detail).catch(()=>{});
+  /* 本地兜底：无论云端是否成功，本机都留痕 */
+  try{ localStorage.setItem("axh_admin_logs_cache", JSON.stringify(state.logs.slice(0,200))); }catch(e){}
+  if(API_ON && AXH_SB.isSignedIn()){
+    AXH_SB.log(action, detail).then(()=>{
+      if(logWriteErr){ logWriteErr=""; renderLogs(); }
+    }).catch(e=>{
+      const msg = String((e && e.message) || e || "未知错误").replace("[AXH_SB] ","");
+      if(msg !== logWriteErr){ logWriteErr = msg; renderLogs(); }
+    });
+  }
 }
 function renderLogs(){
-  $("log-list").innerHTML = state.logs.length
+  const warn = logWriteErr
+    ? `<div class="note" style="background:#fff8e6;border:1px solid #f0d9a8;color:#8a6420;border-radius:10px;padding:10px 12px;margin-bottom:12px">
+         ⚠️ 云端日志异常：${logWriteErr}<br>
+         操作已在本机留痕（换设备看不到）。请执行：<code>grant select, insert on public.operate_log to authenticated;</code> 后刷新重试。
+       </div>`
+    : "";
+  $("log-list").innerHTML = warn + (state.logs.length
     ? state.logs.map(l=>`<div class="log-item"><b>${l.action}</b> ${l.detail}<div class="lt">${l.time}</div></div>`).join("")
-    : `<p class="note" style="padding:16px 0;text-align:center">暂无操作记录</p>`;
+    : `<p class="note" style="padding:16px 0;text-align:center">暂无操作记录</p>`);
 }
 function clearLogs(){ if(confirm("确定清空当前显示的日志？（已写入数据库的日志不会被删除）")){ state.logs=[]; renderLogs(); if(!API_ON) save(); } }
 
@@ -418,7 +441,7 @@ async function doLogin(){
     await loadFromApi();
     $("login-mask").style.display="none";
     syncRateInputs(); renderAll();
-    AXH_SB.log("登录后台", "管理员进入后台（在线模式）").catch(()=>{});
+    logAction("登录后台", "管理员进入后台（在线模式）");
   }catch(e){ $("login-err").textContent = (e.message||"登录失败，请检查邮箱与密码").replace("[AXH_SB] ",""); }
 }
 function logout(){
